@@ -927,4 +927,26 @@ client.on("interactionCreate", async interaction => {
     console.error("SANTA BOT interaction error:", error);
     let message = `${EMOJI.cross} An error occurred. Please try again.`;
     if (error.message === "SANTA_API_NOT_CONFIGURED") {
-      message = `${EMOJI.cross} The SANTA website API is not
+      message = `${EMOJI.cross} The SANTA website API is not configured yet.`;
+    }
+
+    if (interaction.isRepliable()) {
+      if (interaction.deferred || interaction.replied) {
+        await interaction.editReply({ content: message, embeds: [], components: [] }).catch(console.error);
+      } else {
+        await interaction.reply({ content: message, ephemeral: true }).catch(console.error);
+      }
+    }
+  }
+});
+
+client.once("ready", () => {
+  console.log(`SANTA BOT online as ${client.user.tag}`);
+});
+
+async function start() {
+  await registerCommands();
+  await client.login(DISCORD_TOKEN);
+}
+
+start().catch(console.error);
