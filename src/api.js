@@ -11,9 +11,7 @@ async function sendLog(title, description, fields = []) {
   try {
     const response = await fetch(DISCORD_WEBHOOK_URL, {
       method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-      },
+      headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         username: "SANTA BOT",
         embeds: [{
@@ -21,9 +19,7 @@ async function sendLog(title, description, fields = []) {
           description,
           color: 15158332,
           fields,
-          footer: {
-            text: "SANTA BOT • System Logs"
-          },
+          footer: { text: "SANTA BOT • System Logs" },
           timestamp: new Date().toISOString()
         }]
       })
@@ -38,13 +34,8 @@ async function sendLog(title, description, fields = []) {
 }
 
 async function request(route, method = "POST", body = {}) {
-  if (!API_BASE_URL) {
-    throw new Error("SANTA_API_NOT_CONFIGURED");
-  }
-
-  if (!API_SECRET) {
-    throw new Error("SANTA_API_SECRET_MISSING");
-  }
+  if (!API_BASE_URL) throw new Error("SANTA_API_NOT_CONFIGURED");
+  if (!API_SECRET) throw new Error("SANTA_API_SECRET_MISSING");
 
   const response = await fetch(
     `${API_BASE_URL.replace(/\/$/, "")}${route}`,
@@ -69,9 +60,7 @@ async function request(route, method = "POST", body = {}) {
 
 async function loggedRequest(route, body, title, description, fields = []) {
   const result = await request(route, "POST", body);
-
   await sendLog(title, description, fields);
-
   return result;
 }
 
@@ -196,6 +185,10 @@ module.exports = {
       "An access key has been redeemed.",
       [{ name: "Discord User ID", value: String(discordId) }]
     );
+  },
+
+  getScripts() {
+    return request("/api/scripts", "GET");
   },
 
   getMyInfo(discordId) {
