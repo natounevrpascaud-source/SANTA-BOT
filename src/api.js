@@ -6,7 +6,6 @@ const DISCORD_WEBHOOK_URL = process.env.DISCORD_WEBHOOK_URL;
 
 async function sendLog(title, description, fields = []) {
   if (!DISCORD_WEBHOOK_URL) return;
-
   try {
     const response = await fetch(DISCORD_WEBHOOK_URL, {
       method: "POST",
@@ -23,10 +22,7 @@ async function sendLog(title, description, fields = []) {
         }]
       })
     });
-
-    if (!response.ok) {
-      console.error("SANTA_WEBHOOK_ERROR:", response.status);
-    }
+    if (!response.ok) console.error("SANTA_WEBHOOK_ERROR:", response.status);
   } catch (error) {
     console.error("SANTA_WEBHOOK_ERROR:", error.message);
   }
@@ -53,7 +49,6 @@ async function request(route, method = "POST", body = {}) {
   if (!response.ok) {
     throw new Error(data.message || `API_ERROR_${response.status}`);
   }
-
   return data;
 }
 
@@ -136,20 +131,6 @@ module.exports = {
 
   resetDevice(discordId) {
     return this.resetHwid(discordId);
-  },
-
-  approveHwidReset(key) {
-    return loggedRequest(
-      "/api/keys/approve-hwid-reset",
-      { key },
-      "✅ HWID Reset Approved",
-      "An administrator approved an HWID reset.",
-      [{ name: "Key", value: String(key) }]
-    );
-  },
-
-  verifyDevice(key, discordId, hwid) {
-    return request("/api/keys/verify-device", "POST", { key, discordId, hwid });
   },
 
   blacklist(discordId, scriptName, reason) {
