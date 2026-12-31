@@ -9,7 +9,7 @@ async function sendLog(title, description, fields = []) {
   if (!DISCORD_WEBHOOK_URL) return;
 
   try {
-    await fetch(DISCORD_WEBHOOK_URL, {
+    const response = await fetch(DISCORD_WEBHOOK_URL, {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
@@ -28,6 +28,10 @@ async function sendLog(title, description, fields = []) {
         }]
       })
     });
+
+    if (!response.ok) {
+      console.error("SANTA_WEBHOOK_ERROR:", response.status);
+    }
   } catch (error) {
     console.error("SANTA_WEBHOOK_ERROR:", error.message);
   }
@@ -74,20 +78,23 @@ async function loggedRequest(route, body, title, description, fields = []) {
 module.exports = {
   request,
 
-  createKey(discordId) {
+  createKey(discordId, duration = "lifetime") {
     return loggedRequest(
       "/api/keys",
-      { discordId },
+      { discordId, duration },
       "🔑 Key Created",
       "A new key has been created.",
-      [{ name: "Discord User ID", value: String(discordId) }]
+      [
+        { name: "Discord User ID", value: String(discordId) },
+        { name: "Duration", value: String(duration) }
+      ]
     );
   },
 
   deleteUserKey(discordId, reason) {
     return loggedRequest(
       "/api/keys/revoke-user",
-      { discordId, reason },
+      { discordId },
       "🗑️ Key Revoked",
       "A user's key has been revoked.",
       [
