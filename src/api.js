@@ -3,6 +3,35 @@ require("dotenv").config();
 
 const API_BASE_URL = process.env.API_BASE_URL;
 const API_SECRET = process.env.API_SECRET;
+const DISCORD_WEBHOOK_URL = process.env.DISCORD_WEBHOOK_URL;
+
+async function sendLog(title, description, fields = []) {
+  if (!DISCORD_WEBHOOK_URL) return;
+
+  try {
+    await fetch(DISCORD_WEBHOOK_URL, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        username: "SANTA BOT",
+        embeds: [{
+          title,
+          description,
+          color: 15158332,
+          fields,
+          footer: {
+            text: "SANTA BOT • System Logs"
+          },
+          timestamp: new Date().toISOString()
+        }]
+      })
+    });
+  } catch (error) {
+    console.error("SANTA_WEBHOOK_ERROR:", error.message);
+  }
+}
 
 async function request(route, method = "POST", body = {}) {
   if (!API_BASE_URL) {
@@ -34,63 +63,132 @@ async function request(route, method = "POST", body = {}) {
   return data;
 }
 
+async function loggedRequest(route, body, title, description, fields = []) {
+  const result = await request(route, "POST", body);
+
+  await sendLog(title, description, fields);
+
+  return result;
+}
+
 module.exports = {
   request,
 
   createKey(discordId) {
-    return request("/api/keys", "POST", { discordId });
+    return loggedRequest(
+      "/api/keys",
+      { discordId },
+      "🔑 Key Created",
+      "A new key has been created.",
+      [{ name: "Discord User ID", value: String(discordId) }]
+    );
   },
 
   deleteUserKey(discordId, reason) {
-    return request("/api/keys/revoke-user", "POST", {
-      discordId,
-      reason,
-    });
+    return loggedRequest(
+      "/api/keys/revoke-user",
+      { discordId, reason },
+      "🗑️ Key Revoked",
+      "A user's key has been revoked.",
+      [
+        { name: "Discord User ID", value: String(discordId) },
+        { name: "Reason", value: String(reason || "Not specified") }
+      ]
+    );
   },
 
   freezeKey(key) {
-    return request("/api/keys/freeze", "POST", { key });
+    return loggedRequest(
+      "/api/keys/freeze",
+      { key },
+      "❄️ Key Frozen",
+      "An access key has been frozen."
+    );
   },
 
   unfreezeKey(key) {
-    return request("/api/keys/unfreeze", "POST", { key });
+    return loggedRequest(
+      "/api/keys/unfreeze",
+      { key },
+      "🔥 Key Unfrozen",
+      "An access key has been unfrozen."
+    );
   },
 
   blacklist(discordId, reason) {
-    return request("/api/blacklist", "POST", {
-      discordId,
-      reason,
-    });
+    return loggedRequest(
+      "/api/users/blacklist",
+      { discordId, reason },
+      "🚫 User Blacklisted",
+      "A user has been added to the blacklist.",
+      [
+        { name: "Discord User ID", value: String(discordId) },
+        { name: "Reason", value: String(reason || "Not specified") }
+      ]
+    );
   },
 
   unblacklist(discordId) {
-    return request("/api/blacklist/remove", "POST", { discordId });
+    return loggedRequest(
+      "/api/users/blacklist/remove",
+      { discordId },
+      "✅ User Removed From Blacklist",
+      "A user has been removed from the blacklist.",
+      [{ name: "Discord User ID", value: String(discordId) }]
+    );
   },
 
   whitelist(discordId, reason) {
-    return request("/api/whitelist", "POST", {
-      discordId,
-      reason,
-    });
+    return loggedRequest(
+      "/api/users/whitelist",
+      { discordId, reason },
+      "✅ User Whitelisted",
+      "A user has been added to the whitelist.",
+      [
+        { name: "Discord User ID", value: String(discordId) },
+        { name: "Reason", value: String(reason || "Not specified") }
+      ]
+    );
   },
 
   unwhitelist(discordId) {
-    return request("/api/whitelist/remove", "POST", { discordId });
+    return loggedRequest(
+      "/api/users/whitelist/remove",
+      { discordId },
+      "❌ User Removed From Whitelist",
+      "A user has been removed from the whitelist.",
+      [{ name: "Discord User ID", value: String(discordId) }]
+    );
   },
 
   createScript(name, code) {
-    return request("/api/scripts", "POST", { name, code });
+    return loggedRequest(
+      "/api/scripts",
+      { name, code },
+      "📜 Script Created",
+      "A new script has been registered.",
+      [{ name: "Script", value: String(name) }]
+    );
   },
 
   deleteScript(name) {
-    return request("/api/scripts/delete", "POST", { name });
+    return loggedRequest(
+      "/api/scripts/delete",
+      { name },
+      "🗑️ Script Deleted",
+      "A script has been deleted.",
+      [{ name: "Script", value: String(name) }]
+    );
   },
 
   redeemKey(key, discordId) {
-    return request("/api/keys/redeem", "POST", {
-      key,
-      discordId,
-    });
+    return loggedRequest(
+      "/api/keys/redeem",
+      { key, discordId },
+      "🔓 Key Redeemed",
+      "An access key has been redeemed.",
+      [{ name: "Discord User ID", value: String(discordId) }]
+    );
   },
 
   getMyInfo(discordId) {
