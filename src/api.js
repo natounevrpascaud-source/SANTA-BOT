@@ -1,4 +1,3 @@
-
 require("dotenv").config();
 
 const API_BASE_URL = process.env.API_BASE_URL;
@@ -78,6 +77,8 @@ async function loggedRequest(
 module.exports = {
   request,
 
+  // ============ KEYS ============
+
   createKey(discordId, duration = "lifetime") {
     return loggedRequest(
       "/api/keys",
@@ -126,14 +127,30 @@ module.exports = {
     );
   },
 
-  resetHwid(key) {
+  redeemKey(key, discordId) {
+    return loggedRequest(
+      "/api/keys/redeem",
+      { key, discordId },
+      "🔓 Key Redeemed",
+      "An access key has been redeemed.",
+      [{ name: "Discord User ID", value: String(discordId) }]
+    );
+  },
+
+  // ============ HWID ============
+
+  resetHwid(discordId) {
     return loggedRequest(
       "/api/keys/reset-hwid",
-      { key },
-      "🔄 HWID Reset Requested",
-      "An HWID reset has been requested.",
-      [{ name: "Key", value: String(key) }]
+      { discordId },
+      "🔄 HWID Reset",
+      "A user reset their HWID (device + autosaves cleared).",
+      [{ name: "Discord User ID", value: String(discordId) }]
     );
+  },
+
+  resetDevice(discordId) {
+    return this.resetHwid(discordId);
   },
 
   approveHwidReset(key) {
@@ -154,51 +171,63 @@ module.exports = {
     });
   },
 
-  blacklist(discordId, reason) {
+  // ============ BLACKLIST / WHITELIST (par script) ============
+
+  blacklist(discordId, scriptName, reason) {
     return loggedRequest(
       "/api/users/blacklist",
-      { discordId, reason },
+      { discordId, scriptName, reason },
       "🚫 User Blacklisted",
-      "A user has been added to the blacklist.",
+      "A user has been added to a script's blacklist.",
       [
         { name: "Discord User ID", value: String(discordId) },
+        { name: "Script", value: String(scriptName || "ALL") },
         { name: "Reason", value: String(reason || "Not specified") }
       ]
     );
   },
 
-  unblacklist(discordId) {
+  unblacklist(discordId, scriptName) {
     return loggedRequest(
       "/api/users/blacklist/remove",
-      { discordId },
+      { discordId, scriptName },
       "✅ User Removed From Blacklist",
-      "A user has been removed from the blacklist.",
-      [{ name: "Discord User ID", value: String(discordId) }]
+      "A user has been removed from a script's blacklist.",
+      [
+        { name: "Discord User ID", value: String(discordId) },
+        { name: "Script", value: String(scriptName || "ALL") }
+      ]
     );
   },
 
-  whitelist(discordId, reason) {
+  whitelist(discordId, scriptName, reason) {
     return loggedRequest(
       "/api/users/whitelist",
-      { discordId, reason },
+      { discordId, scriptName, reason },
       "✅ User Whitelisted",
-      "A user has been added to the whitelist.",
+      "A user has been added to a script's whitelist.",
       [
         { name: "Discord User ID", value: String(discordId) },
+        { name: "Script", value: String(scriptName || "ALL") },
         { name: "Reason", value: String(reason || "Not specified") }
       ]
     );
   },
 
-  unwhitelist(discordId) {
+  unwhitelist(discordId, scriptName) {
     return loggedRequest(
       "/api/users/whitelist/remove",
-      { discordId },
+      { discordId, scriptName },
       "❌ User Removed From Whitelist",
-      "A user has been removed from the whitelist.",
-      [{ name: "Discord User ID", value: String(discordId) }]
+      "A user has been removed from a script's whitelist.",
+      [
+        { name: "Discord User ID", value: String(discordId) },
+        { name: "Script", value: String(scriptName || "ALL") }
+      ]
     );
   },
+
+  // ============ SCRIPTS ============
 
   createScript(name, code) {
     return loggedRequest(
@@ -220,22 +249,8 @@ module.exports = {
     );
   },
 
-  redeemKey(key, discordId) {
-    return loggedRequest(
-      "/api/keys/redeem",
-      { key, discordId },
-      "🔓 Key Redeemed",
-      "An access key has been redeemed.",
-      [{ name: "Discord User ID", value: String(discordId) }]
-    );
-  },
-
   getScripts() {
     return request("/api/scripts", "GET");
-  },
-
-  getMyInfo(discordId) {
-    return request("/api/users/info", "POST", { discordId });
   },
 
   getScript(discordId, scriptName) {
@@ -245,10 +260,55 @@ module.exports = {
     });
   },
 
+  // ============ RAW PRIVATE LINKS ============
+
+  /**
+   * Génère un lien raw PRIVÉ unique par utilisateur + script.
+   * Retourne { url: "https://..." }
+   */
+  getPrivateRawLink(discordId, scriptName) {
+    return request("/api/scripts/raw-link", "POST", {
+      discordId,
+      scriptName
+    });
+  },
+
+  createPrivateRaw(discordId, scriptName) {
+    return this.getPrivateRawLink(discordId, scriptName);
+  },
+
+  // ============ USER INFO ============
+
+  /**
+   * Retourne { key, whitelisted, blacklisted, script, scriptName, status }
+   * - key : la clé redeem de l'utilisateur (ou null)
+   * - whitelisted : true si whitelist sur au moins un script
+   * - script / scriptName : script associé à la clé ou à la whitelist
+   */
+  getMyInfo(discordId) {
+    return request("/api/users/info", "POST", { discordId });
+  },
+
+  // ============ TICKETS ============
+
   nextTicketNumber(type, discordId) {
     return request("/api/tickets/next-number", "POST", {
       type,
       discordId
     });
-  }
+  },
+
+  // ============ KEYDROP ============
+
+  /**
+   * Génère `count` clés pour un keydrop.
+   * Retourne { keys: [ { key: "SANTA-..." }, ... ] }
+   */
+  createKeyDrop(count) {
+    return request("/api/keys/keydrop", "POST", { count });
+  },
+
+  generateDropKeys(count) {
+    return this.createKeyDrop(count);
+  },
 };
