@@ -99,7 +99,6 @@ async function createTicket(interaction, type) {
     }
 
     const numberResult = await api.nextTicketNumber(type, user.id);
-
     const number = Number(numberResult.number);
 
     if (!Number.isSafeInteger(number) || number < 1) {
@@ -201,7 +200,21 @@ const commands = [
     .setName("generatekeyuser")
     .setDescription("Generate a key for a user")
     .addUserOption(o =>
-      o.setName("user").setDescription("User").setRequired(true)
+      o.setName("user")
+        .setDescription("User who will receive the key")
+        .setRequired(true)
+    )
+    .addStringOption(o =>
+      o.setName("duration")
+        .setDescription("Choose the key duration")
+        .setRequired(true)
+        .addChoices(
+          { name: "1 Minute", value: "1min" },
+          { name: "1 Hour", value: "1h" },
+          { name: "1 Day", value: "1d" },
+          { name: "1 Month", value: "1month" },
+          { name: "Lifetime", value: "lifetime" }
+        )
     ),
 
   new SlashCommandBuilder()
@@ -405,10 +418,15 @@ client.on("interactionCreate", async interaction => {
         await interaction.deferReply({ ephemeral: true });
 
         const user = interaction.options.getUser("user");
-        const result = await api.createKey(user.id);
+        const duration = interaction.options.getString("duration");
+
+        const result = await api.createKey(user.id, duration);
 
         return interaction.editReply({
-          content: `Key for ${user.tag}:\n\`${result.key}\``,
+          content:
+            `Key for ${user.tag}:\n` +
+            `\`${result.key}\`\n` +
+            `Duration: **${duration}**`,
         });
       }
 
