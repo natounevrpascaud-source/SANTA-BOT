@@ -7,25 +7,16 @@ const {
   REST,
   Routes,
   SlashCommandBuilder,
+  EmbedBuilder,
   ActionRowBuilder,
   ButtonBuilder,
   ButtonStyle,
   ModalBuilder,
   TextInputBuilder,
   TextInputStyle,
-  EmbedBuilder
 } = require("discord.js");
 
-const express = require("express");
-const crypto = require("crypto");
-const db = require("./database");
-
-const client = new Client({
-  intents: [GatewayIntentBits.Guilds]
-});
-
-const app = express();
-app.use(express.json());
+const api = require("./api");
 
 const {
   DISCORD_TOKEN,
@@ -33,78 +24,90 @@ const {
   GUILD_ID,
   MANAGER_ROLE_ID,
   BUYER_ROLE_ID,
-  API_SECRET,
-  SCRIPT_URL,
-  PORT
+  PORT,
 } = process.env;
 
-if (!DISCORD_TOKEN || !CLIENT_ID || !GUILD_ID || !API_SECRET) {
-  throw new Error("Missing environment variables");
+if (!DISCORD_TOKEN || !CLIENT_ID || !GUILD_ID) {
+  throw new Error("Missing Discord environment variables.");
 }
+
+const client = new Client({
+  intents: [GatewayIntentBits.Guilds],
+});
 
 function isManager(member) {
-  return member.roles.cache.has(MANAGER_ROLE_ID);
+  return Boolean(
+    MANAGER_ROLE_ID &&
+    member?.roles?.cache?.has(MANAGER_ROLE_ID)
+  );
 }
 
-function getKey(key) {
-  return db.prepare(
-    "SELECT * FROM keys WHERE key = ?"
-  ).get(key.trim().toUpperCase());
-}
-
-function generateKey() {
-  const chars = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
-
-  function group() {
-    return Array.from(
-      crypto.randomBytes(4),
-      b => chars[b % chars.length]
-    ).join("");
+function errorMessage(error) {
+  if (error.message === "SANTA_API_NOT_CONFIGURED") {
+    return "SANTA BOT website API is not configured yet.";
   }
 
-  return `SANTA-${group()}-${group()}-${group()}`;
+  return "The operation failed. Please try again later.";
 }
 
-function createKey(discordId = null) {
-  let key;
-
-  do {
-    key = generateKey();
-  } while (getKey(key));
-
-  db.prepare(
-    "INSERT INTO keys (key, discord_id) VALUES (?, ?)"
-  ).run(key, discordId);
-
-  return key;
+function panelEmbed(title, description, color = 0x7C3AED) {
+  return new EmbedBuilder()
+    .setTitle(title)
+    .setDescription(description)
+    .setColor(color)
+    .setFooter({ text: "SANTA BOT" });
 }
 
 const commands = [
   new SlashCommandBuilder()
     .setName("panel")
-    .setDescription("Create SANTA BOT panel")
+    .setDescription("Create the SANTA BOT main panel")
     .addStringOption(o =>
-      o.setName("title").setDescription("Panel title").setRequired(true)
+      o.setName("title")
+        .setDescription("Panel title")
+        .setRequired(true)
     )
     .addStringOption(o =>
-      o.setName("description").setDescription("Panel description").setRequired(true)
+      o.setName("description")
+        .setDescription("Panel description")
+        .setRequired(true)
+    ),
+
+  new SlashCommandBuilder()
+    .setName("panelpurchase")
+    .setDescription("Create a purchase panel")
+    .addStringOption(o =>
+      o.setName("title")
+        .setDescription("Panel title")
+        .setRequired(true)
+    )
+    .addStringOption(o =>
+      o.setName("description")
+        .setDescription("Panel description")
+        .setRequired(true)
     ),
 
   new SlashCommandBuilder()
     .setName("generatekeyuser")
-    .setDescription("Generate a user key")
+    .setDescription("Generate a key for a user")
     .addUserOption(o =>
-      o.setName("user").setDescription("User").setRequired(true)
+      o.setName("user")
+        .setDescription("User")
+        .setRequired(true)
     ),
 
   new SlashCommandBuilder()
-    .setName("keydrop")
-    .setDescription("Generate a key drop")
-    .addIntegerOption(o =>
-      o.setName("count").setDescription("Key count").setMinValue(1).setMaxValue(50).setRequired(true)
+    .setName("deletekeyuser")
+    .setDescription("Revoke a user's key")
+    .addUserOption(o =>
+      o.setName("user")
+        .setDescription("User")
+        .setRequired(true)
     )
-    .addIntegerOption(o =>
-      o.setName("delay").setDescription("Delay seconds").setMinValue(1).setMaxValue(840).setRequired(true)
+    .addStringOption(o =>
+      o.setName("reason")
+        .setDescription("Reason")
+        .setRequired(false)
     ),
 
   new SlashCommandBuilder()
@@ -119,19 +122,92 @@ const commands = [
     .setDescription("Unfreeze a key")
     .addStringOption(o =>
       o.setName("key").setDescription("Key").setRequired(true)
+    ),
+
+  new SlashCommandBuilder()
+    .setName("blacklist")
+    .setDescription("Blacklist a user")
+    .addUserOption(o =>
+      o.setName("user").setDescription("User").setRequired(true)
     )
+    .addStringOption(o =>
+      o.setName("reason").setDescription("Reason").setRequired(false)
+    ),
+
+  new SlashCommandBuilder()
+    .setName("unblacklist")
+    .setDescription("Remove a user from the blacklist")
+    .addUserOption(o =>
+      o.setName("user").setDescription("User").setRequired(true)
+    ),
+
+  new SlashCommandBuilder()
+    .setName("whitelist")
+    .setDescription("Whitelist a user")
+    .addUserOption(o =>
+      o.setName("user").setDescription("User").setRequired(true)
+    )
+    .addStringOption(o =>
+      o.setName("reason").setDescription("Reason").setRequired(false)
+    ),
+
+  new SlashCommandBuilder()
+    .setName("unwhitelist")
+    .setDescription("Remove a user from the whitelist")
+    .addUserOption(o =>
+      o.setName("user").setDescription("User").setRequired(true)
+    ),
+
+  new SlashCommandBuilder()
+    .setName("createscript")
+    .setDescription("Register a script on the SANTA website")
+    .addStringOption(o =>
+      o.setName("name").setDescription("Script name").setRequired(true)
+    )
+    .addAttachmentOption(o =>
+      o.setName("file").setDescription("Code file").setRequired(true)
+    ),
+
+  new SlashCommandBuilder()
+    .setName("keydrop")
+    .setDescription("Create a key drop")
+    .addIntegerOption(o =>
+      o.setName("count")
+        .setDescription("Number of keys")
+        .setMinValue(1)
+        .setMaxValue(50)
+        .setRequired(true)
+    )
+    .addIntegerOption(o =>
+      o.setName("delay")
+        .setDescription("Countdown in seconds")
+        .setMinValue(1)
+        .setMaxValue(840)
+        .setRequired(true)
+    ),
 ];
 
 async function registerCommands() {
-  const rest = new REST({ version: "10" })
-    .setToken(DISCORD_TOKEN);
+  const rest = new REST({ version: "10" }).setToken(DISCORD_TOKEN);
 
   await rest.put(
     Routes.applicationGuildCommands(CLIENT_ID, GUILD_ID),
-    { body: commands.map(c => c.toJSON()) }
+    { body: commands.map(command => command.toJSON()) }
   );
 
   console.log("SANTA BOT commands registered.");
+}
+
+async function publishPanel(interaction, embed, components) {
+  await interaction.channel.send({
+    embeds: [embed],
+    components,
+  });
+
+  await interaction.reply({
+    content: "Panel created.",
+    ephemeral: true,
+  });
 }
 
 client.on("interactionCreate", async interaction => {
@@ -143,15 +219,14 @@ client.on("interactionCreate", async interaction => {
         if (!isManager(interaction.member)) {
           return interaction.reply({
             content: "Manager role required.",
-            ephemeral: true
+            ephemeral: true,
           });
         }
 
-        const embed = new EmbedBuilder()
-          .setTitle(interaction.options.getString("title"))
-          .setDescription(interaction.options.getString("description"))
-          .setColor(0x7C3AED)
-          .setFooter({ text: "SANTA BOT" });
+        const embed = panelEmbed(
+          interaction.options.getString("title"),
+          interaction.options.getString("description")
+        );
 
         const row = new ActionRowBuilder().addComponents(
           new ButtonBuilder()
@@ -179,26 +254,190 @@ client.on("interactionCreate", async interaction => {
             .setStyle(ButtonStyle.Secondary)
         );
 
-        return interaction.reply({
-          embeds: [embed],
-          components: [row]
-        });
+        return publishPanel(interaction, embed, [row]);
+      }
+
+      if (command === "panelpurchase") {
+        if (!isManager(interaction.member)) {
+          return interaction.reply({
+            content: "Manager role required.",
+            ephemeral: true,
+          });
+        }
+
+        const embed = panelEmbed(
+          interaction.options.getString("title"),
+          interaction.options.getString("description")
+        );
+
+        const row = new ActionRowBuilder().addComponents(
+          new ButtonBuilder()
+            .setCustomId("purchase")
+            .setLabel("Purchase")
+            .setEmoji("🛒")
+            .setStyle(ButtonStyle.Primary),
+
+          new ButtonBuilder()
+            .setCustomId("need_help")
+            .setLabel("Need Help")
+            .setEmoji("🆘")
+            .setStyle(ButtonStyle.Danger)
+        );
+
+        return publishPanel(interaction, embed, [row]);
       }
 
       if (command === "generatekeyuser") {
         if (!isManager(interaction.member)) {
           return interaction.reply({
             content: "Manager role required.",
-            ephemeral: true
+            ephemeral: true,
+          });
+        }
+
+        await interaction.deferReply({ ephemeral: true });
+
+        const user = interaction.options.getUser("user");
+
+        const result = await api.createKey(user.id);
+
+        return interaction.editReply({
+          content: `Key for ${user.tag}:\n\`${result.key}\``,
+        });
+      }
+
+      if (command === "deletekeyuser") {
+        if (!isManager(interaction.member)) {
+          return interaction.reply({
+            content: "Manager role required.",
+            ephemeral: true,
           });
         }
 
         const user = interaction.options.getUser("user");
-        const key = createKey(user.id);
+        const reason =
+          interaction.options.getString("reason") || "No reason provided.";
+
+        const row = new ActionRowBuilder().addComponents(
+          new ButtonBuilder()
+            .setCustomId(`confirm_delete_${user.id}`)
+            .setLabel("Confirm revocation")
+            .setStyle(ButtonStyle.Danger),
+
+          new ButtonBuilder()
+            .setCustomId("cancel_delete")
+            .setLabel("Cancel")
+            .setStyle(ButtonStyle.Secondary)
+        );
 
         return interaction.reply({
-          content: `Key for <@${user.id}>:\n\`${key}\``,
-          ephemeral: true
+          embeds: [
+            panelEmbed(
+              "Confirm key revocation",
+              `Are you sure you want to revoke the key belonging to <@${user.id}>?\nReason: ${reason}`,
+              0xDC2626
+            ),
+          ],
+          components: [row],
+          ephemeral: true,
+        });
+      }
+
+      if (["freeze", "unfreeze"].includes(command)) {
+        if (!isManager(interaction.member)) {
+          return interaction.reply({
+            content: "Manager role required.",
+            ephemeral: true,
+          });
+        }
+
+        await interaction.deferReply({ ephemeral: true });
+
+        const key = interaction.options.getString("key");
+
+        if (command === "freeze") {
+          await api.freezeKey(key);
+        } else {
+          await api.unfreezeKey(key);
+        }
+
+        return interaction.editReply({
+          content: `Key operation completed: ${command}.`,
+        });
+      }
+
+      if (["blacklist", "unblacklist", "whitelist", "unwhitelist"].includes(command)) {
+        if (!isManager(interaction.member)) {
+          return interaction.reply({
+            content: "Manager role required.",
+            ephemeral: true,
+          });
+        }
+
+        await interaction.deferReply({ ephemeral: true });
+
+        const user = interaction.options.getUser("user");
+        const reason =
+          interaction.options.getString("reason") || "No reason provided.";
+
+        if (command === "blacklist") {
+          await api.blacklist(user.id, reason);
+        }
+
+        if (command === "unblacklist") {
+          await api.unblacklist(user.id);
+        }
+
+        if (command === "whitelist") {
+          await api.whitelist(user.id, reason);
+        }
+
+        if (command === "unwhitelist") {
+          await api.unwhitelist(user.id);
+        }
+
+        return interaction.editReply({
+          content: `${command} completed for ${user.tag}.`,
+        });
+      }
+
+      if (command === "createscript") {
+        if (!isManager(interaction.member)) {
+          return interaction.reply({
+            content: "Manager role required.",
+            ephemeral: true,
+          });
+        }
+
+        await interaction.deferReply({ ephemeral: true });
+
+        const name = interaction.options.getString("name");
+        const file = interaction.options.getAttachment("file");
+
+        if (!/\.(lua|luau|txt)$/i.test(file.name)) {
+          return interaction.editReply({
+            content: "Only .lua, .luau and .txt files are accepted.",
+          });
+        }
+
+        if (file.size > 1024 * 1024) {
+          return interaction.editReply({
+            content: "The file must be smaller than 1 MB.",
+          });
+        }
+
+        const response = await fetch(file.url);
+
+        if (!response.ok) {
+          throw new Error("Could not read uploaded file.");
+        }
+
+        const code = await response.text();
+
+        await api.createScript(name, code);
+
+        return interaction.editReply({
+          content: `Script "${name}" registered successfully.`,
         });
       }
 
@@ -206,77 +445,60 @@ client.on("interactionCreate", async interaction => {
         if (!isManager(interaction.member)) {
           return interaction.reply({
             content: "Manager role required.",
-            ephemeral: true
+            ephemeral: true,
           });
         }
-
-        const count = interaction.options.getInteger("count");
-        const delay = interaction.options.getInteger("delay");
-
-        const keys = Array.from(
-          { length: count },
-          () => createKey()
-        );
-
-        await interaction.reply({
-          content: `SANTA BOT: ${count} keys generated. Reveal in ${delay}s.`,
-          ephemeral: true
-        });
-
-        setTimeout(async () => {
-          try {
-            await interaction.editReply({
-              content: keys.map(k => `\`${k}\``).join("\n")
-            });
-          } catch (error) {
-            console.error(error);
-          }
-        }, delay * 1000);
-
-        return;
-      }
-
-      if (command === "freeze" || command === "unfreeze") {
-        if (!isManager(interaction.member)) {
-          return interaction.reply({
-            content: "Manager role required.",
-            ephemeral: true
-          });
-        }
-
-        const key = interaction.options.getString("key")
-          .trim().toUpperCase();
-
-        if (!getKey(key)) {
-          return interaction.reply({
-            content: "Key not found.",
-            ephemeral: true
-          });
-        }
-
-        const status = command === "freeze"
-          ? "frozen"
-          : "active";
-
-        db.prepare(`
-          UPDATE keys
-          SET status = ?, frozen_at = ?
-          WHERE key = ?
-        `).run(
-          status,
-          status === "frozen" ? new Date().toISOString() : null,
-          key
-        );
 
         return interaction.reply({
-          content: `Key ${key}: ${status}.`,
-          ephemeral: true
+          embeds: [
+            panelEmbed(
+              "SANTA BOT Key Drop",
+              "The key drop feature will activate once the website API supports key-drop sessions.",
+              0x2563EB
+            ),
+          ],
+          ephemeral: true,
         });
       }
     }
 
     if (interaction.isButton()) {
-      if (interaction.customId === "redeem_key") {
+      const id = interaction.customId;
+
+      if (id.startsWith("confirm_delete_")) {
+        if (!isManager(interaction.member)) {
+          return interaction.reply({
+            content: "Manager role required.",
+            ephemeral: true,
+          });
+        }
+
+        await interaction.deferUpdate();
+
+        const userId = id.replace("confirm_delete_", "");
+
+        await api.deleteUserKey(userId, "Revoked by a SANTA BOT manager.");
+
+        return interaction.editReply({
+          embeds: [
+            panelEmbed(
+              "Key revoked",
+              `The key belonging to <@${userId}> has been revoked.`,
+              0xDC2626
+            ),
+          ],
+          components: [],
+        });
+      }
+
+      if (id === "cancel_delete") {
+        return interaction.update({
+          embeds: [panelEmbed("Cancelled", "Key revocation cancelled.")],
+          components: [],
+        });
+      }
+
+      if (id === "redeem_key") {
         const modal = new ModalBuilder()
           .setCustomId("redeem_modal")
           .setTitle("Redeem SANTA Key");
@@ -295,122 +517,103 @@ client.on("interactionCreate", async interaction => {
         return interaction.showModal(modal);
       }
 
-      if (interaction.customId === "my_info") {
-        const key = db.prepare(
-          "SELECT * FROM keys WHERE discord_id = ?"
-        ).get(interaction.user.id);
-
+      if (id === "get_script") {
         return interaction.reply({
-          content: key
-            ? `Discord ID: ${interaction.user.id}\nStatus: ${key.status}`
-            : "No linked key.",
-          ephemeral: true
+          embeds: [
+            panelEmbed(
+              "Access denied",
+              "YOU DO NOT HAVE A KEY LINKED TO THIS SCRIPT.",
+              0xDC2626
+            ),
+          ],
+          ephemeral: true,
         });
       }
 
-      if (interaction.customId === "get_script") {
-        const key = db.prepare(
-          "SELECT * FROM keys WHERE discord_id = ? AND status = 'active'"
-        ).get(interaction.user.id);
-
+      if (id === "my_info") {
         return interaction.reply({
-          content: key
-            ? (SCRIPT_URL || "Script URL not configured.")
-            : "No active SANTA key.",
-          ephemeral: true
+          embeds: [
+            panelEmbed(
+              "My Information",
+              "Account information will be loaded from the SANTA website API."
+            ),
+          ],
+          ephemeral: true,
         });
       }
 
-      if (interaction.customId === "reset_hwid") {
+      if (id === "reset_hwid") {
         return interaction.reply({
-          content: "Device registration is not configured yet. Contact a Manager.",
-          ephemeral: true
+          embeds: [
+            panelEmbed(
+              "Reset HWID",
+              "Device reset will be available when the website API is ready."
+            ),
+          ],
+          ephemeral: true,
+        });
+      }
+
+      if (id === "purchase") {
+        return interaction.reply({
+          embeds: [
+            panelEmbed(
+              "Purchase",
+              "Purchase information will be connected to the SANTA website."
+            ),
+          ],
+          ephemeral: true,
+        });
+      }
+
+      if (id === "need_help") {
+        return interaction.reply({
+          embeds: [
+            panelEmbed(
+              "Need Help?",
+              "Please contact a SANTA BOT Manager."
+            ),
+          ],
+          ephemeral: true,
         });
       }
     }
 
-    if (interaction.isModalSubmit() &&
-        interaction.customId === "redeem_modal") {
-      const keyValue = interaction.fields
-        .getTextInputValue("key")
-        .trim()
-        .toUpperCase();
-
-      const key = getKey(keyValue);
-
-      if (!key || key.status !== "active" || key.discord_id) {
-        return interaction.reply({
-          content: "Invalid, frozen or already redeemed key.",
-          ephemeral: true
-        });
-      }
-
-      db.prepare(`
-        UPDATE keys
-        SET discord_id = ?, redeemed_at = CURRENT_TIMESTAMP
-        WHERE key = ? AND discord_id IS NULL AND status = 'active'
-      `).run(interaction.user.id, keyValue);
-
-      const buyerRole = interaction.guild.roles.cache.get(BUYER_ROLE_ID);
-
-      if (buyerRole) {
-        await interaction.member.roles.add(buyerRole);
-      }
-
+    if (
+      interaction.isModalSubmit() &&
+      interaction.customId === "redeem_modal"
+    ) {
       return interaction.reply({
-        content: "SANTA key successfully redeemed!",
-        ephemeral: true
+        embeds: [
+          panelEmbed(
+            "Website API required",
+            "Key redemption will be enabled once the SANTA website API is connected.",
+            0xDC2626
+          ),
+        ],
+        ephemeral: true,
       });
     }
   } catch (error) {
-    console.error("Interaction error:", error);
+    console.error("SANTA BOT error:", error);
 
-    if (interaction.isRepliable() &&
-        !interaction.replied &&
-        !interaction.deferred) {
-      await interaction.reply({
-        content: "An error occurred.",
-        ephemeral: true
-      }).catch(console.error);
+    const message = errorMessage(error);
+
+    if (interaction.isRepliable()) {
+      if (interaction.deferred || interaction.replied) {
+        await interaction.editReply({
+          content: message,
+          embeds: [],
+          components: [],
+        }).catch(console.error);
+      } else {
+        await interaction.reply({
+          content: message,
+          ephemeral: true,
+        }).catch(console.error);
+      }
     }
   }
-});
-
-app.post("/api/license/check", (req, res) => {
-  if (req.headers.authorization !== `Bearer ${API_SECRET}`) {
-    return res.status(401).json({ valid: false });
-  }
-
-  const { key: keyValue, discordId } = req.body || {};
-
-  if (typeof keyValue !== "string" ||
-      typeof discordId !== "string") {
-    return res.status(400).json({ valid: false });
-  }
-
-  const key = getKey(keyValue);
-
-  const valid = Boolean(
-    key &&
-    key.status === "active" &&
-    key.discord_id === discordId
-  );
-
-  return res.json({
-    valid,
-    status: key ? key.status : "not_found"
-  });
-});
-
-app.get("/health", (req, res) => {
-  res.json({
-    ok: true,
-    service: "SANTA BOT"
-  });
-});
-
-app.listen(Number(PORT) || 3000, () => {
-  console.log("SANTA BOT API online.");
 });
 
 client.once("ready", () => {
@@ -422,5 +625,6 @@ async function start() {
   await client.login(DISCORD_TOKEN);
 }
 
-start().catch(console.error);
-
+start().catch(error => {
+  console.error("Startup error:", error);
+});
