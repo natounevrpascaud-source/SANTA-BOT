@@ -33,13 +33,8 @@ async function sendLog(title, description, fields = []) {
 }
 
 async function request(route, method = "POST", body = {}) {
-  if (!API_BASE_URL) {
-    throw new Error("SANTA_API_NOT_CONFIGURED");
-  }
-
-  if (!API_SECRET) {
-    throw new Error("SANTA_API_SECRET_MISSING");
-  }
+  if (!API_BASE_URL) throw new Error("SANTA_API_NOT_CONFIGURED");
+  if (!API_SECRET) throw new Error("SANTA_API_SECRET_MISSING");
 
   const response = await fetch(
     `${API_BASE_URL.replace(/\/$/, "")}${route}`,
@@ -62,13 +57,7 @@ async function request(route, method = "POST", body = {}) {
   return data;
 }
 
-async function loggedRequest(
-  route,
-  body,
-  title,
-  description,
-  fields = []
-) {
+async function loggedRequest(route, body, title, description, fields = []) {
   const result = await request(route, "POST", body);
   await sendLog(title, description, fields);
   return result;
@@ -76,8 +65,6 @@ async function loggedRequest(
 
 module.exports = {
   request,
-
-  // ============ KEYS ============
 
   createKey(discordId, duration = "lifetime") {
     return loggedRequest(
@@ -137,8 +124,6 @@ module.exports = {
     );
   },
 
-  // ============ HWID ============
-
   resetHwid(discordId) {
     return loggedRequest(
       "/api/keys/reset-hwid",
@@ -164,14 +149,8 @@ module.exports = {
   },
 
   verifyDevice(key, discordId, hwid) {
-    return request("/api/keys/verify-device", "POST", {
-      key,
-      discordId,
-      hwid
-    });
+    return request("/api/keys/verify-device", "POST", { key, discordId, hwid });
   },
-
-  // ============ BLACKLIST / WHITELIST (par script) ============
 
   blacklist(discordId, scriptName, reason) {
     return loggedRequest(
@@ -227,8 +206,6 @@ module.exports = {
     );
   },
 
-  // ============ SCRIPTS ============
-
   createScript(name, code) {
     return loggedRequest(
       "/api/scripts",
@@ -254,56 +231,25 @@ module.exports = {
   },
 
   getScript(discordId, scriptName) {
-    return request("/api/scripts/access", "POST", {
-      discordId,
-      scriptName
-    });
+    return request("/api/scripts/access", "POST", { discordId, scriptName });
   },
 
-  // ============ RAW PRIVATE LINKS ============
-
-  /**
-   * Génère un lien raw PRIVÉ unique par utilisateur + script.
-   * Retourne { url: "https://..." }
-   */
   getPrivateRawLink(discordId, scriptName) {
-    return request("/api/scripts/raw-link", "POST", {
-      discordId,
-      scriptName
-    });
+    return request("/api/scripts/raw-link", "POST", { discordId, scriptName });
   },
 
   createPrivateRaw(discordId, scriptName) {
     return this.getPrivateRawLink(discordId, scriptName);
   },
 
-  // ============ USER INFO ============
-
-  /**
-   * Retourne { key, whitelisted, blacklisted, script, scriptName, status }
-   * - key : la clé redeem de l'utilisateur (ou null)
-   * - whitelisted : true si whitelist sur au moins un script
-   * - script / scriptName : script associé à la clé ou à la whitelist
-   */
   getMyInfo(discordId) {
     return request("/api/users/info", "POST", { discordId });
   },
 
-  // ============ TICKETS ============
-
   nextTicketNumber(type, discordId) {
-    return request("/api/tickets/next-number", "POST", {
-      type,
-      discordId
-    });
+    return request("/api/tickets/next-number", "POST", { type, discordId });
   },
 
-  // ============ KEYDROP ============
-
-  /**
-   * Génère `count` clés pour un keydrop.
-   * Retourne { keys: [ { key: "SANTA-..." }, ... ] }
-   */
   createKeyDrop(count) {
     return request("/api/keys/keydrop", "POST", { count });
   },
