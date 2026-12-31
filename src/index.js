@@ -540,17 +540,8 @@ async function handleGetScript(interaction) {
       rawUrl = `${base.replace(/\/$/, "")}/${token}`;
     }
 
-    const keyLabel = key || "WHITELIST";
-    const apiBase = (API_BASE_URL || "https://santa-bot-website.onrender.com").replace(/\/$/, "");
-    const verifyUrl = `${apiBase}/api/keys/verify-device`;
-
-    // --key= (sans espace) + vérif HWID + loadstring
-    const codeBlock =
-      `--key=${keyLabel}\n` +
-      `local k="${keyLabel}" local h=tostring(game:GetService("RbxAnalyticsService"):GetClientId())\n` +
-      `local ok,r=pcall(function() return game:HttpGet("${verifyUrl}?key="..k.."&hwid="..h) end)\n` +
-      `if not ok or not r or not string.find(r,"OK") then game:GetService("Players").LocalPlayer:Kick("Key expired or invalid") return end\n` +
-      `loadstring(game:HttpGet("${rawUrl}"))()`;
+    // Juste le loadstring (le loader HWID est caché dans le raw servi par le site)
+    const codeBlock = `loadstring(game:HttpGet("${rawUrl}"))()`;
 
     mobileViewCache.set(`${userId}:${scriptName}`, codeBlock);
 
@@ -936,26 +927,4 @@ client.on("interactionCreate", async interaction => {
     console.error("SANTA BOT interaction error:", error);
     let message = `${EMOJI.cross} An error occurred. Please try again.`;
     if (error.message === "SANTA_API_NOT_CONFIGURED") {
-      message = `${EMOJI.cross} The SANTA website API is not configured yet.`;
-    }
-
-    if (interaction.isRepliable()) {
-      if (interaction.deferred || interaction.replied) {
-        await interaction.editReply({ content: message, embeds: [], components: [] }).catch(console.error);
-      } else {
-        await interaction.reply({ content: message, ephemeral: true }).catch(console.error);
-      }
-    }
-  }
-});
-
-client.once("ready", () => {
-  console.log(`SANTA BOT online as ${client.user.tag}`);
-});
-
-async function start() {
-  await registerCommands();
-  await client.login(DISCORD_TOKEN);
-}
-
-start().catch(console.error);
+      message = `${EMOJI.cross} The SANTA website API is not
