@@ -78,6 +78,7 @@ const SHORTCODES = {
   ":cerberus:": "<:IMG_7697:1588232886971011093>",
   ":gold:": "<:IMG_7812:1588233163447210074>",
   ":argent:": "<:IMG_7806:1588230367221907509>",
+  ":GTA6:": "<:<:IMG_7799:1588225455872287000>",
 };
 
 function formatShortcodes(text) {
