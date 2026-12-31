@@ -1,6 +1,8 @@
 
 require("dotenv").config();
 
+const crypto = require("crypto");
+
 const {
   Client,
   GatewayIntentBits,
@@ -11,6 +13,7 @@ const {
   ActionRowBuilder,
   ButtonBuilder,
   ButtonStyle,
+  StringSelectMenuBuilder,
   ModalBuilder,
   TextInputBuilder,
   TextInputStyle,
@@ -37,6 +40,7 @@ const client = new Client({
 });
 
 const activeTicketCreations = new Set();
+const pendingPanels = new Map();
 
 function isManager(member) {
   return Boolean(
@@ -173,6 +177,51 @@ async function createTicket(interaction, type) {
   } finally {
     activeTicketCreations.delete(lock);
   }
+}
+
+async function createMainPanel(interaction, title, description, scriptName) {
+  const embed = makeEmbed(title, description);
+
+  embed.addFields({
+    name: "Selected Script",
+    value: `\`${scriptName}\``,
+    inline: false,
+  });
+
+  const row = new ActionRowBuilder().addComponents(
+    new ButtonBuilder()
+      .setCustomId("get_script")
+      .setLabel("Get Script")
+      .setEmoji("🔑")
+      .setStyle(ButtonStyle.Success),
+
+    new ButtonBuilder()
+      .setCustomId("reset_hwid")
+      .setLabel("Reset HWID")
+      .setEmoji("🔄")
+      .setStyle(ButtonStyle.Secondary),
+
+    new ButtonBuilder()
+      .setCustomId("redeem_key")
+      .setLabel("Redeem Key")
+      .setEmoji("🎁")
+      .setStyle(ButtonStyle.Primary),
+
+    new ButtonBuilder()
+      .setCustomId("my_info")
+      .setLabel("My Info")
+      .setEmoji("📊")
+      .setStyle(ButtonStyle.Secondary)
+  );
+
+  const channel = await interaction.guild.channels.fetch(
+    interaction.channelId
+  );
+
+  await channel.send({
+    embeds: [embed],
+    components: [row],
+  });
 }
 
 const commands = [
@@ -333,7 +382,64 @@ client.on("interactionCreate", async interaction => {
     if (interaction.isChatInputCommand()) {
       const command = interaction.commandName;
 
-      if (command === "panel" || command === "panelpurchase") {
+      if (command === "panel") {
+        if (!isManager(interaction.member)) {
+          return interaction.reply({
+            content: "Administrator permission required.",
+            ephemeral: true,
+          });
+        }
+
+        await interaction.deferReply({ ephemeral: true });
+
+        const title = interaction.options.getString("title");
+        const description = interaction.options.getString("description");
+
+        const result = await api.getScripts();
+        const scripts = (result.scripts || [])
+          .filter(script =>
+            typeof script.name === "string" &&
+            script.name.length > 0 &&
+            script.name.length <= 100
+          )
+          .slice(0, 25);
+
+        if (scripts.length === 0) {
+          return interaction.editReply({
+            content: "❌ No scripts have been created yet. Use `/createscript` first.",
+          });
+        }
+
+        const nonce = crypto.randomUUID();
+
+        pendingPanels.set(nonce, {
+          userId: interaction.user.id,
+          guildId: interaction.guildId,
+          channelId: interaction.channelId,
+          title,
+          description,
+        });
+
+        const menu = new StringSelectMenuBuilder()
+          .setCustomId(`panel_script:${nonce}`)
+          .setPlaceholder("Choose a script for this panel")
+          .addOptions(
+            scripts.map(script => ({
+              label: script.name,
+              value: script.name,
+              description: `Select ${script.name}`,
+            }))
+          );
+
+        const row = new ActionRowBuilder().addComponents(menu);
+
+        return interaction.editReply({
+          content: "📜 Choose the script for your panel:",
+          components: [row],
+        });
+      }
+
+      if (command === "panelpurchase") {
         if (!isManager(interaction.member)) {
           return interaction.reply({
             content: "Administrator permission required.",
@@ -345,36 +451,6 @@ client.on("interactionCreate", async interaction => {
           interaction.options.getString("title"),
           interaction.options.getString("description")
         );
-
-        if (command === "panel") {
-          const row = new ActionRowBuilder().addComponents(
-            new ButtonBuilder()
-              .setCustomId("get_script")
-              .setLabel("Get Script")
-              .setEmoji("🔑")
-              .setStyle(ButtonStyle.Success),
-
-            new ButtonBuilder()
-              .setCustomId("reset_hwid")
-              .setLabel("Reset HWID")
-              .setEmoji("🔄")
-              .setStyle(ButtonStyle.Secondary),
-
-            new ButtonBuilder()
-              .setCustomId("redeem_key")
-              .setLabel("Redeem Key")
-              .setEmoji("🎁")
-              .setStyle(ButtonStyle.Primary),
-
-            new ButtonBuilder()
-              .setCustomId("my_info")
-              .setLabel("My Info")
-              .setEmoji("📊")
-              .setStyle(ButtonStyle.Secondary)
-          );
-
-          return publishPanel(interaction, embed, [row]);
-        }
 
         const row = new ActionRowBuilder().addComponents(
           new ButtonBuilder()
@@ -581,6 +657,88 @@ client.on("interactionCreate", async interaction => {
           content: `Script "${name}" created successfully.`,
         });
       }
+    }
+
+    // Script selection for /panel
+    if (interaction.isStringSelectMenu()) {
+      if (!interaction.customId.startsWith("panel_script:")) return;
+
+      const nonce = interaction.customId.split(":")[1];
+      const pending = pendingPanels.get(nonce);
+
+      if (!pending) {
+        return interaction.update({
+          content: "This panel selection has expired. Run `/panel` again.",
+          components: [],
+        });
+      }
+
+      if (
+        interaction.user.id !== pending.userId ||
+        !isManager(interaction.member)
+      ) {
+        return interaction.reply({
+          content: "You cannot use someone else's panel selection.",
+          ephemeral: true,
+        });
+      }
+
+      const scriptName = interaction.values[0];
+
+      pendingPanels.delete(nonce);
+
+      await interaction.deferUpdate();
+
+      const embed = makeEmbed(
+        pending.title,
+        pending.description
+      );
+
+      embed.addFields({
+        name: "Selected Script",
+        value: `\`${scriptName}\``,
+        inline: false,
+      });
+
+      const row = new ActionRowBuilder().addComponents(
+        new ButtonBuilder()
+          .setCustomId("get_script")
+          .setLabel("Get Script")
+          .setEmoji("🔑")
+          .setStyle(ButtonStyle.Success),
+
+        new ButtonBuilder()
+          .setCustomId("reset_hwid")
+          .setLabel("Reset HWID")
+          .setEmoji("🔄")
+          .setStyle(ButtonStyle.Secondary),
+
+        new ButtonBuilder()
+          .setCustomId("redeem_key")
+          .setLabel("Redeem Key")
+          .setEmoji("🎁")
+          .setStyle(ButtonStyle.Primary),
+
+        new ButtonBuilder()
+          .setCustomId("my_info")
+          .setLabel("My Info")
+          .setEmoji("📊")
+          .setStyle(ButtonStyle.Secondary)
+      );
+
+      const channel = await interaction.guild.channels.fetch(
+        pending.channelId
+      );
+
+      await channel.send({
+        embeds: [embed],
+        components: [row],
+      });
+
+      return interaction.editReply({
+        content: `✅ Panel created with script **${scriptName}**.`,
+        components: [],
+      });
     }
 
     if (interaction.isButton()) {
