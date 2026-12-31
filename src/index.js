@@ -1,5 +1,7 @@
 require("dotenv").config();
 
+const fs = require("fs");
+const path = require("path");
 const crypto = require("crypto");
 
 const {
@@ -36,7 +38,7 @@ if (!DISCORD_TOKEN || !CLIENT_ID || !GUILD_ID) {
 }
 
 const client = new Client({
-  intents: [GatewayIntentBits.Guilds],
+  intents: [GatewayIntentBits.Guilds, GatewayIntentBits.GuildMembers],
 });
 
 const activeTicketCreations = new Set();
@@ -64,6 +66,70 @@ const EMOJI = {
   certified: "<:IMG_7793:1588221064402698310>",
 };
 
+// ============ RACCOURCIS ÉMOJIS ============
+const SHORTCODES = {
+  ":candy:": "<:IMG_7801:1588226620412403733>",
+  ":lava:": "<:IMG_7802:1588226603908071527>",
+  ":raimbow:": "<:IMG_7800:1588226638666010885>",
+  ":robux:": "<:IMG_7803:1588226945597055087>",
+  ":cat:": "<a:IMG_7804:1588227340302024946>",
+};
+
+function formatShortcodes(text) {
+  if (!text) return text;
+  let out = String(text);
+  for (const [code, emoji] of Object.entries(SHORTCODES)) {
+    out = out.split(code).join(emoji);
+  }
+  return out;
+}
+
+// ============ STOCKAGE DES RÔLES BUYER PAR SCRIPT ============
+const BUYER_ROLES_FILE = path.join(__dirname, "buyer_roles.json");
+
+function loadBuyerRoles() {
+  try {
+    if (fs.existsSync(BUYER_ROLES_FILE)) {
+      return JSON.parse(fs.readFileSync(BUYER_ROLES_FILE, "utf8"));
+    }
+  } catch (e) {
+    console.error("Failed to load buyer_roles.json:", e.message);
+  }
+  return {};
+}
+
+function saveBuyerRoles(data) {
+  try {
+    fs.writeFileSync(BUYER_ROLES_FILE, JSON.stringify(data, null, 2));
+  } catch (e) {
+    console.error("Failed to save buyer_roles.json:", e.message);
+  }
+}
+
+let buyerRoles = loadBuyerRoles(); // { [scriptName]: roleId }
+
+async function giveBuyerRole(member, scriptName) {
+  if (!member || !scriptName) return;
+  const roleId = buyerRoles[scriptName] || (Object.keys(buyerRoles).length === 0 ? BUYER_ROLE_ID : null);
+  if (!roleId) return;
+
+  const role = member.guild.roles.cache.get(roleId);
+  if (role) {
+    await member.roles.add(role).catch(() => {});
+  }
+}
+
+async function removeBuyerRole(member, scriptName) {
+  if (!member || !scriptName) return;
+  const roleId = buyerRoles[scriptName] || (Object.keys(buyerRoles).length === 0 ? BUYER_ROLE_ID : null);
+  if (!roleId) return;
+
+  const role = member.guild.roles.cache.get(roleId);
+  if (role) {
+    await member.roles.remove(role).catch(() => {});
+  }
+}
+
 function isManager(member) {
   return Boolean(
     member?.permissions?.has(PermissionFlagsBits.Administrator) ||
@@ -73,8 +139,8 @@ function isManager(member) {
 
 function makeEmbed(title, description, color = 0x7C3AED) {
   return new EmbedBuilder()
-    .setTitle(title)
-    .setDescription(description)
+    .setTitle(formatShortcodes(title))
+    .setDescription(formatShortcodes(description))
     .setColor(color)
     .setFooter({ text: "SANTA BOT" });
 }
@@ -217,6 +283,17 @@ const commands = [
     .addStringOption(o => o.setName("title").setDescription("Panel title").setRequired(true))
     .addStringOption(o => o.setName("description").setDescription("Panel description").setRequired(true)),
 
+  // ============ SETBUYERROLE ============
+  new SlashCommandBuilder()
+    .setName("setbuyerrole")
+    .setDescription("Set the role given when a user redeems a key or is whitelisted for a script")
+    .addRoleOption(o =>
+      o.setName("role").setDescription("Role to give to buyers/whitelisted users").setRequired(true)
+    )
+    .addStringOption(o =>
+      o.setName("script").setDescription("Script name linked to this role").setRequired(true)
+    ),
+
   new SlashCommandBuilder()
     .setName("generatekeyuser")
     .setDescription("Generate a key for a user")
@@ -350,7 +427,7 @@ async function startKeyDrop(interaction, count, delay, duration, scriptName) {
       .setColor(live ? 0x22C55E : 0x7C3AED)
       .setFooter({ text: "SANTA BOT • Key Drop" });
 
-    embed.setDescription(
+    embed.setDescription(formatShortcodes(
       live
         ? `${EMOJI.downArrow} **${keys.length}** key(s) available!\n\n` +
           `${EMOJI.settings} Script: **${scriptName}**\n` +
@@ -361,7 +438,7 @@ async function startKeyDrop(interaction, count, delay, duration, scriptName) {
           `${EMOJI.hourglass} Duration: **${duration}**\n\n` +
           `${EMOJI.hourglass} Countdown: **${remaining}s**\n` +
           `${EMOJI.downArrow} Click the button below when the drop starts!`
-    );
+    ));
     return embed;
   };
 
@@ -444,10 +521,10 @@ async function startKeyDrop(interaction, count, delay, duration, scriptName) {
 
           const closedEmbed = new EmbedBuilder()
             .setTitle(`${EMOJI.cross} SANTA KEY DROP ENDED`)
-            .setDescription(
+            .setDescription(formatShortcodes(
               `This drop has ended.\n` +
               `**${d.claimed.size}** key(s) were claimed out of **${d.keys.length}**.`
-            )
+            ))
             .setColor(0x6B7280)
             .setFooter({ text: "SANTA BOT • Key Drop" });
 
@@ -520,10 +597,7 @@ async function handleResetHwid(interaction) {
     } else if (error.message?.startsWith("API_ERROR_")) {
       msg = `${EMOJI.cross} ### Website error (${error.message}). Try again later.`;
     }
-
-    return interaction.editReply({
-      embeds: [makeEmbed(`${EMOJI.cross} Error`, msg, 0xDC2626)],
-    });
+    return interaction.editReply({ embeds: [makeEmbed(`${EMOJI.cross} Error`, msg, 0xDC2626)] });
   }
 }
 
@@ -612,9 +686,7 @@ async function handleGetScript(interaction) {
     if (error.message === "RAW_LINK_GENERATION_FAILED") {
       msg = `${EMOJI.cross} ### Unable to generate the private raw link.`;
     }
-    return interaction.editReply({
-      embeds: [makeEmbed(`${EMOJI.cross} Error`, msg, 0xDC2626)],
-    });
+    return interaction.editReply({ embeds: [makeEmbed(`${EMOJI.cross} Error`, msg, 0xDC2626)] });
   }
 }
 
@@ -628,12 +700,10 @@ client.on("interactionCreate", async interaction => {
         if (!isManager(interaction.member)) {
           return interaction.reply({ content: `${EMOJI.cross} ### Administrator permission required.`, ephemeral: true });
         }
-
         await interaction.deferReply({ ephemeral: true });
 
         const title = interaction.options.getString("title");
         const description = interaction.options.getString("description");
-
         const result = await api.getScripts();
         const scripts = (result.scripts || [])
           .filter(s => typeof s.name === "string" && s.name.length > 0 && s.name.length <= 100)
@@ -671,18 +741,39 @@ client.on("interactionCreate", async interaction => {
         if (!isManager(interaction.member)) {
           return interaction.reply({ content: `${EMOJI.cross} ### Administrator permission required.`, ephemeral: true });
         }
-
         const embed = makeEmbed(
           `${EMOJI.candy} ${interaction.options.getString("title")}`,
           interaction.options.getString("description")
         );
-
         const row = new ActionRowBuilder().addComponents(
           new ButtonBuilder().setCustomId("purchase").setLabel("Purchase").setEmoji(EMOJI.candy).setStyle(ButtonStyle.Primary),
           new ButtonBuilder().setCustomId("need_help").setLabel("Need Help").setEmoji(EMOJI.settings).setStyle(ButtonStyle.Danger)
         );
-
         return publishPanel(interaction, embed, [row]);
+      }
+
+      // ============ SETBUYERROLE ============
+      if (command === "setbuyerrole") {
+        if (!isManager(interaction.member)) {
+          return interaction.reply({ content: `${EMOJI.cross} ### Administrator permission required.`, ephemeral: true });
+        }
+        await interaction.deferReply({ ephemeral: true });
+
+        const role = interaction.options.getRole("role");
+        const script = interaction.options.getString("script");
+
+        buyerRoles[script] = role.id;
+        saveBuyerRoles(buyerRoles);
+
+        return interaction.editReply({
+          embeds: [makeEmbed(
+            `${EMOJI.certified} Buyer role set`,
+            `${EMOJI.settings} Script: **${script}**\n` +
+            `${EMOJI.certified} Role: ${role}\n\n` +
+            `Users who **redeem a key** or get **whitelisted** for this script will receive this role automatically.`,
+            0x22C55E
+          )],
+        });
       }
 
       if (command === "keydrop") {
@@ -760,6 +851,7 @@ client.on("interactionCreate", async interaction => {
           return interaction.reply({ content: `${EMOJI.cross} ### Administrator permission required.`, ephemeral: true });
         }
         await interaction.deferReply({ ephemeral: true });
+
         const user = interaction.options.getUser("user");
         const script = interaction.options.getString("script");
         const reason = interaction.options.getString("reason") || "No reason provided.";
@@ -769,7 +861,23 @@ client.on("interactionCreate", async interaction => {
           if (command === "unblacklist") await api.unblacklist(user.id, script);
           if (command === "whitelist") await api.whitelist(user.id, script, reason);
           if (command === "unwhitelist") await api.unwhitelist(user.id, script);
-          return interaction.editReply({ content: `${EMOJI.certified} \`${command}\` applied to ${user.tag} for script **${script}**.` });
+
+          // ============ GESTION DU RÔLE BUYER ============
+          const member = await interaction.guild.members.fetch(user.id).catch(() => null);
+
+          if (member) {
+            if (command === "whitelist") {
+              await giveBuyerRole(member, script);
+            } else if (command === "unwhitelist") {
+              await removeBuyerRole(member, script);
+            } else if (command === "blacklist") {
+              await removeBuyerRole(member, script);
+            }
+          }
+
+          return interaction.editReply({
+            content: `${EMOJI.certified} \`${command}\` applied to ${user.tag} for script **${script}**.`,
+          });
         } catch (err) {
           console.error(`${command} error:`, err);
           return interaction.editReply({ content: `${EMOJI.cross} ### Error during \`${command}\`: ${err.message}` });
@@ -923,7 +1031,6 @@ client.on("interactionCreate", async interaction => {
 
       if (id === "redeem_key") {
         const scriptName = panelMessageScripts.get(interaction.message?.id) || null;
-
         const modal = new ModalBuilder()
           .setCustomId(`redeem_modal:${scriptName || "unknown"}`)
           .setTitle("Redeem SANTA Key");
@@ -968,9 +1075,22 @@ client.on("interactionCreate", async interaction => {
         console.error("Redeem API error (ignored, local accept):", err.message);
       }
 
-      if (BUYER_ROLE_ID && interaction.guild) {
-        const role = interaction.guild.roles.cache.get(BUYER_ROLE_ID);
-        if (role) await interaction.member.roles.add(role).catch(() => {});
+      // ============ GESTION DU RÔLE BUYER ============
+      if (interaction.guild) {
+        const member = await interaction.guild.members.fetch(interaction.user.id).catch(() => null);
+
+        if (member) {
+          // Rôle spécifique au script du panel
+          if (panelScript && buyerRoles[panelScript]) {
+            await giveBuyerRole(member, panelScript);
+          }
+
+          // Rôle buyer global si configuré dans .env
+          if (BUYER_ROLE_ID) {
+            const globalRole = interaction.guild.roles.cache.get(BUYER_ROLE_ID);
+            if (globalRole) await member.roles.add(globalRole).catch(() => {});
+          }
+        }
       }
 
       return interaction.editReply({
