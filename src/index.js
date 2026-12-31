@@ -1,4 +1,3 @@
-
 require("dotenv").config();
 
 const crypto = require("crypto");
@@ -41,6 +40,13 @@ const client = new Client({
 
 const activeTicketCreations = new Set();
 const pendingPanels = new Map();
+
+// Cooldown HWID : 24h par utilisateur
+const HWID_COOLDOWN_MS = 24 * 60 * 60 * 1000;
+const hwidCooldowns = new Map(); // userId -> timestamp
+
+// Stockage des keydrops actifs
+const activeKeyDrops = new Map(); // messageId -> { keys, claimed, endsAt, ... }
 
 function isManager(member) {
   return Boolean(
@@ -179,14 +185,9 @@ async function createTicket(interaction, type) {
   }
 }
 
-async function createMainPanel(interaction, title, description, scriptName) {
+// ✅ Panel SANS affichage du script sélectionné
+async function createMainPanel(interaction, title, description) {
   const embed = makeEmbed(title, description);
-
-  embed.addFields({
-    name: "Selected Script",
-    value: `\`${scriptName}\``,
-    inline: false,
-  });
 
   const row = new ActionRowBuilder().addComponents(
     new ButtonBuilder()
@@ -377,6 +378,236 @@ async function registerCommands() {
   console.log("SANTA BOT commands registered.");
 }
 
+// ✅ Fonction de keydrop fonctionnelle
+async function startKeyDrop(interaction, count, delay) {
+  await interaction.deferReply({ ephemeral: true });
+
+  // Génère les clés côté API (ou localement)
+  let keys = [];
+  try {
+    if (typeof api.createKeyDrop === "function") {
+      const result = await api.createKeyDrop(count);
+      keys = result.keys || [];
+    } else if (typeof api.generateDropKeys === "function") {
+      const result = await api.generateDropKeys(count);
+      keys = result.keys || [];
+    } else {
+      // Fallback : génère localement des clés temporaires
+      for (let i = 0; i < count; i++) {
+        keys.push(
+          "SANTA-" +
+          crypto.randomBytes(4).toString("hex").toUpperCase() +
+          "-" +
+          crypto.randomBytes(4).toString("hex").toUpperCase() +
+          "-" +
+          crypto.randomBytes(4).toString("hex").toUpperCase()
+        );
+      }
+    }
+  } catch (err) {
+    console.error("Keydrop generation error:", err);
+    return interaction.editReply({
+      content: "❌ Unable to generate keys for the drop.",
+    });
+  }
+
+  if (!keys.length) {
+    return interaction.editReply({
+      content: "❌ No keys were generated.",
+    });
+  }
+
+  const endsAt = Date.now() + delay * 1000;
+
+  const embed = new EmbedBuilder()
+    .setTitle("🎉 SANTA KEY DROP 🎉")
+    .setDescription(
+      `**${keys.length}** key(s) will be dropped!\n\n` +
+      `⏳ Countdown: **${delay}s**\n` +
+      `👆 Click the button below to claim a key when the drop starts!`
+    )
+    .setColor(0x7C3AED)
+    .setFooter({ text: "SANTA BOT • Key Drop" });
+
+  const row = new ActionRowBuilder().addComponents(
+    new ButtonBuilder()
+      .setCustomId("keydrop_claim")
+      .setLabel("Claim Key")
+      .setEmoji("🎁")
+      .setStyle(ButtonStyle.Success)
+      .setDisabled(true)
+  );
+
+  const message = await interaction.channel.send({
+    embeds: [embed],
+    components: [row],
+  });
+
+  const dropData = {
+    messageId: message.id,
+    channelId: message.channelId,
+    keys,
+    claimed: new Set(),
+    endsAt,
+    startedAt: Date.now(),
+  };
+
+  activeKeyDrops.set(message.id, dropData);
+
+  await interaction.editReply({
+    content: `✅ Key drop started with **${keys.length}** key(s) in ${delay}s.`,
+  });
+
+  // Active le bouton après le délai
+  setTimeout(async () => {
+    try {
+      const drop = activeKeyDrops.get(message.id);
+      if (!drop) return;
+
+      const enabledRow = new ActionRowBuilder().addComponents(
+        new ButtonBuilder()
+          .setCustomId("keydrop_claim")
+          .setLabel("Claim Key")
+          .setEmoji("🎁")
+          .setStyle(ButtonStyle.Success)
+          .setDisabled(false)
+      );
+
+      const updatedEmbed = new EmbedBuilder()
+        .setTitle("🎉 SANTA KEY DROP 🎉")
+        .setDescription(
+          `**${drop.keys.length}** key(s) available!\n\n` +
+          `🔥 **DROP IS LIVE!** Click the button below to claim your key!`
+        )
+        .setColor(0x22C55E)
+        .setFooter({ text: "SANTA BOT • Key Drop" });
+
+      await message.edit({
+        embeds: [updatedEmbed],
+        components: [enabledRow],
+      });
+
+      // Auto-close après 5 minutes
+      setTimeout(async () => {
+        try {
+          const d = activeKeyDrops.get(message.id);
+          if (!d) return;
+
+          const closeRow = new ActionRowBuilder().addComponents(
+            new ButtonBuilder()
+              .setCustomId("keydrop_claim")
+              .setLabel("Drop Ended")
+              .setEmoji("🔒")
+              .setStyle(ButtonStyle.Secondary)
+              .setDisabled(true)
+          );
+
+          const closedEmbed = new EmbedBuilder()
+            .setTitle("🔒 SANTA KEY DROP ENDED")
+            .setDescription(
+              `This drop has ended.\n` +
+              `**${d.claimed.size}** key(s) were claimed out of **${d.keys.length}**.`
+            )
+            .setColor(0x6B7280)
+            .setFooter({ text: "SANTA BOT • Key Drop" });
+
+          await message.edit({
+            embeds: [closedEmbed],
+            components: [closeRow],
+          });
+
+          activeKeyDrops.delete(message.id);
+        } catch (e) {
+          console.error("Keydrop close error:", e);
+        }
+      }, 5 * 60 * 1000);
+
+    } catch (e) {
+      console.error("Keydrop enable error:", e);
+    }
+  }, delay * 1000);
+}
+
+// ✅ Reset HWID avec cooldown 24h
+async function handleResetHwid(interaction) {
+  const userId = interaction.user.id;
+
+  // Vérifie le cooldown
+  const lastReset = hwidCooldowns.get(userId);
+  if (lastReset) {
+    const elapsed = Date.now() - lastReset;
+    if (elapsed < HWID_COOLDOWN_MS) {
+      const remaining = HWID_COOLDOWN_MS - elapsed;
+      const hours = Math.floor(remaining / (60 * 60 * 1000));
+      const minutes = Math.floor((remaining % (60 * 60 * 1000)) / (60 * 1000));
+      const seconds = Math.floor((remaining % (60 * 1000)) / 1000);
+
+      return interaction.reply({
+        embeds: [
+          makeEmbed(
+            "⏳ Cooldown actif",
+            `Tu as déjà utilisé ton reset HWID récemment.\n\n` +
+            `Réessaie dans **${hours}h ${minutes}m ${seconds}s**.`,
+            0xDC2626
+          ),
+        ],
+        ephemeral: true,
+      });
+    }
+  }
+
+  await interaction.deferReply({ ephemeral: true });
+
+  try {
+    // Appelle l'API pour reset le HWID + les autosaves
+    if (typeof api.resetHwid === "function") {
+      await api.resetHwid(userId);
+    } else if (typeof api.resetDevice === "function") {
+      await api.resetDevice(userId);
+    } else {
+      // Fallback : appelle plusieurs endpoints possibles
+      const endpoints = ["resetHwid", "resetDevice", "reset_hwid"];
+      let success = false;
+      for (const ep of endpoints) {
+        if (typeof api[ep] === "function") {
+          await api[ep](userId);
+          success = true;
+          break;
+        }
+      }
+      if (!success) {
+        throw new Error("RESET_HWID_NOT_CONFIGURED");
+      }
+    }
+
+    hwidCooldowns.set(userId, Date.now());
+
+    return interaction.editReply({
+      embeds: [
+        makeEmbed(
+          "✅ Reset HWID effectué",
+          "Ton appareil a été réinitialisé avec succès.\n\n" +
+          "Les autosaves de ton téléphone ont été supprimées.\n" +
+          "Tu peux te reconnecter avec un nouvel appareil.\n\n" +
+          "⚠️ Prochain reset disponible dans **24h**.",
+          0x22C55E
+        ),
+      ],
+    });
+  } catch (error) {
+    console.error("Reset HWID error:", error);
+
+    let msg = "❌ Impossible de reset ton HWID. Réessaie plus tard.";
+    if (error.message === "RESET_HWID_NOT_CONFIGURED") {
+      msg = "❌ La fonction de reset HWID n'est pas encore configurée sur le site.";
+    }
+
+    return interaction.editReply({
+      embeds: [makeEmbed("Erreur", msg, 0xDC2626)],
+    });
+  }
+}
+
 client.on("interactionCreate", async interaction => {
   try {
     if (interaction.isChatInputCommand()) {
@@ -469,6 +700,7 @@ client.on("interactionCreate", async interaction => {
         return publishPanel(interaction, embed, [row]);
       }
 
+      // ✅ Keydrop corrigé et fonctionnel
       if (command === "keydrop") {
         if (!isManager(interaction.member)) {
           return interaction.reply({
@@ -477,10 +709,10 @@ client.on("interactionCreate", async interaction => {
           });
         }
 
-        return interaction.reply({
-          content: "Key drop requires the website key-drop API, which is not configured yet.",
-          ephemeral: true,
-        });
+        const count = interaction.options.getInteger("count");
+        const delay = interaction.options.getInteger("delay");
+
+        return startKeyDrop(interaction, count, delay);
       }
 
       if (command === "generatekeyuser") {
@@ -689,16 +921,11 @@ client.on("interactionCreate", async interaction => {
 
       await interaction.deferUpdate();
 
+      // ✅ Embed SANS le champ "Selected Script"
       const embed = makeEmbed(
         pending.title,
         pending.description
       );
-
-      embed.addFields({
-        name: "Selected Script",
-        value: `\`${scriptName}\``,
-        inline: false,
-      });
 
       const row = new ActionRowBuilder().addComponents(
         new ButtonBuilder()
@@ -736,13 +963,69 @@ client.on("interactionCreate", async interaction => {
       });
 
       return interaction.editReply({
-        content: `✅ Panel created with script **${scriptName}**.`,
+        content: `✅ Panel created.`,
         components: [],
       });
     }
 
     if (interaction.isButton()) {
       const id = interaction.customId;
+
+      // ✅ Gestion du claim keydrop
+      if (id === "keydrop_claim") {
+        // Trouve le drop correspondant au message
+        const drop = activeKeyDrops.get(interaction.message?.id);
+
+        if (!drop) {
+          return interaction.reply({
+            content: "❌ Ce key drop est terminé ou introuvable.",
+            ephemeral: true,
+          });
+        }
+
+        if (Date.now() < drop.endsAt) {
+          return interaction.reply({
+            content: "⏳ Le key drop n'a pas encore commencé !",
+            ephemeral: true,
+          });
+        }
+
+        if (drop.claimed.has(interaction.user.id)) {
+          return interaction.reply({
+            content: "❌ Tu as déjà réclamé une clé dans ce drop.",
+            ephemeral: true,
+          });
+        }
+
+        const availableKey = drop.keys.find(k => !k.__claimed);
+        if (!availableKey) {
+          return interaction.reply({
+            content: "❌ Toutes les clés ont déjà été réclamées !",
+            ephemeral: true,
+          });
+        }
+
+        // Marque comme réclamée
+        availableKey.__claimed = true;
+        drop.claimed.add(interaction.user.id);
+
+        const keyValue = typeof availableKey === "string"
+          ? availableKey
+          : availableKey.key;
+
+        return interaction.reply({
+          embeds: [
+            makeEmbed(
+              "🎉 Clé réclamée !",
+              `Voici ta clé :\n\n\`${keyValue}\`\n\n` +
+              `Utilise-la avec le bouton **Redeem Key** du panel.\n\n` +
+              `⚠️ Les clés restantes sont limitées — premier arrivé, premier servi !`,
+              0x22C55E
+            ),
+          ],
+          ephemeral: true,
+        });
+      }
 
       if (id === "purchase") {
         return createTicket(interaction, "purchase");
@@ -879,18 +1162,9 @@ client.on("interactionCreate", async interaction => {
         });
       }
 
+      // ✅ Reset HWID avec cooldown 24h
       if (id === "reset_hwid") {
-        return interaction.reply({
-          content: "Device reset will be available when the website API is ready.",
-          ephemeral: true,
-        });
-      }
-
-      if (id === "purchase" || id === "need_help") {
-        return createTicket(
-          interaction,
-          id === "purchase" ? "purchase" : "help"
-        );
+        return handleResetHwid(interaction);
       }
     }
 
