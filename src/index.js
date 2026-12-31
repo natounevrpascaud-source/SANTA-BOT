@@ -45,17 +45,10 @@ const activeTicketCreations = new Set();
 const pendingPanels = new Map();
 const panelMessageScripts = new Map();
 
-// HWID cooldown: 24h per user
 const HWID_COOLDOWN_MS = 24 * 60 * 60 * 1000;
 const hwidCooldowns = new Map();
-
-// Active keydrops
 const activeKeyDrops = new Map();
-
-// Stockage local user -> { key, scriptName }
 const userKeys = new Map();
-
-// Cache pour le bouton Mobile View : `${userId}:${scriptName}` -> code
 const mobileViewCache = new Map();
 
 // ============ EMOJIS CUSTOM ============
@@ -96,26 +89,19 @@ function formatShortcodes(text) {
   return out;
 }
 
-// ============ STOCKAGE DES RÔLES BUYER PAR SCRIPT ============
+// ============ RÔLES BUYER PAR SCRIPT ============
 const BUYER_ROLES_FILE = path.join(__dirname, "buyer_roles.json");
 
 function loadBuyerRoles() {
   try {
-    if (fs.existsSync(BUYER_ROLES_FILE)) {
-      return JSON.parse(fs.readFileSync(BUYER_ROLES_FILE, "utf8"));
-    }
-  } catch (e) {
-    console.error("Failed to load buyer_roles.json:", e.message);
-  }
+    if (fs.existsSync(BUYER_ROLES_FILE)) return JSON.parse(fs.readFileSync(BUYER_ROLES_FILE, "utf8"));
+  } catch (e) { console.error("buyer_roles load:", e.message); }
   return {};
 }
 
 function saveBuyerRoles(data) {
-  try {
-    fs.writeFileSync(BUYER_ROLES_FILE, JSON.stringify(data, null, 2));
-  } catch (e) {
-    console.error("Failed to save buyer_roles.json:", e.message);
-  }
+  try { fs.writeFileSync(BUYER_ROLES_FILE, JSON.stringify(data, null, 2)); }
+  catch (e) { console.error("buyer_roles save:", e.message); }
 }
 
 let buyerRoles = loadBuyerRoles();
@@ -151,6 +137,7 @@ function makeEmbed(title, description, color = 0x7C3AED) {
     .setFooter({ text: "SANTA BOT" });
 }
 
+// ============ TICKETS ============
 function isTicketChannel(channel) {
   return Boolean(
     channel &&
@@ -168,38 +155,20 @@ async function createTicket(interaction, type) {
   const guild = interaction.guild;
   const user = interaction.user;
   const lock = `${guild.id}:${user.id}:${type}`;
-
   if (activeTicketCreations.has(lock)) {
-    return interaction.reply({
-      content: `${EMOJI.cross} Your ticket is already being created.`,
-      ephemeral: true,
-    });
+    return interaction.reply({ content: `${EMOJI.cross} Your ticket is already being created.`, ephemeral: true });
   }
-
   activeTicketCreations.add(lock);
-
   try {
     await interaction.deferReply({ ephemeral: true });
-
-    const existing = guild.channels.cache.find(
-      channel =>
-        isTicketChannel(channel) &&
-        ticketOwnerId(channel) === user.id &&
-        channel.topic.includes(`:${type}:`)
+    const existing = guild.channels.cache.find(ch =>
+      isTicketChannel(ch) && ticketOwnerId(ch) === user.id && ch.topic.includes(`:${type}:`)
     );
-
-    if (existing) {
-      return interaction.editReply({
-        content: `${EMOJI.cross} You already have an open ticket: ${existing}`,
-      });
-    }
+    if (existing) return interaction.editReply({ content: `${EMOJI.cross} You already have an open ticket: ${existing}` });
 
     const numberResult = await api.nextTicketNumber(type, user.id);
     const number = Number(numberResult.number);
-
-    if (!Number.isSafeInteger(number) || number < 1) {
-      throw new Error("Invalid ticket number returned by website.");
-    }
+    if (!Number.isSafeInteger(number) || number < 1) throw new Error("Invalid ticket number returned by website.");
 
     const prefix = type === "purchase" ? "ticket" : "helps";
     const display = type === "purchase" ? "Ticket" : "Help";
@@ -236,38 +205,24 @@ async function createTicket(interaction, type) {
       "Please do not spam-ping the owner. If you want to close this ticket, click the button below.",
       0x5865F2
     );
-
     const row = new ActionRowBuilder().addComponents(
-      new ButtonBuilder()
-        .setCustomId("close_ticket")
-        .setLabel("Close Ticket")
-        .setEmoji(EMOJI.cross)
-        .setStyle(ButtonStyle.Danger)
+      new ButtonBuilder().setCustomId("close_ticket").setLabel("Close Ticket").setEmoji(EMOJI.cross).setStyle(ButtonStyle.Danger)
     );
-
-    await channel.send({
-      content: `<@${user.id}>`,
-      embeds: [embed],
-      components: [row],
-      allowedMentions: { users: [user.id] },
-    });
-
-    return interaction.editReply({
-      content: `${EMOJI.certified} Your ${display.toLowerCase()} has been created: ${channel}`,
-    });
+    await channel.send({ content: `<@${user.id}>`, embeds: [embed], components: [row], allowedMentions: { users: [user.id] } });
+    return interaction.editReply({ content: `${EMOJI.certified} Your ${display.toLowerCase()} has been created: ${channel}` });
   } catch (error) {
     console.error("Ticket creation error:", error);
     return interaction.editReply({
-      content:
-        error.message === "SANTA_API_NOT_CONFIGURED"
-          ? `${EMOJI.cross} The website API is not configured yet.`
-          : `${EMOJI.cross} Unable to create your ticket. Please try again later.`,
+      content: error.message === "SANTA_API_NOT_CONFIGURED"
+        ? `${EMOJI.cross} The website API is not configured yet.`
+        : `${EMOJI.cross} Unable to create your ticket. Please try again later.`,
     });
   } finally {
     activeTicketCreations.delete(lock);
   }
 }
 
+// ============ COMMANDS ============
 const durationChoices = [
   { name: "1 Minute", value: "1min" },
   { name: "1 Hour", value: "1h" },
@@ -374,10 +329,7 @@ const commands = [
 
 async function publishPanel(interaction, embed, components) {
   await interaction.channel.send({ embeds: [embed], components });
-  return interaction.reply({
-    content: `${EMOJI.certified} Panel created.`,
-    ephemeral: true,
-  });
+  return interaction.reply({ content: `${EMOJI.certified} Panel created.`, ephemeral: true });
 }
 
 async function registerCommands() {
@@ -402,20 +354,16 @@ async function startKeyDrop(interaction, count, delay, duration, scriptName) {
   }
 
   let keys = [];
-
   try {
     if (typeof api.createKeyDrop === "function") {
       const result = await api.createKeyDrop(count, duration, scriptName);
       if (result && Array.isArray(result.keys) && result.keys.length > 0) keys = result.keys;
     }
-  } catch (err) {
-    console.error("Keydrop API error:", err.message);
-  }
+  } catch (err) { console.error("Keydrop API error:", err.message); }
 
   if (!keys.length) {
     for (let i = 0; i < count; i++) keys.push({ key: generateLocalKey(), __claimed: false });
   }
-
   if (!keys.length) return interaction.editReply({ content: `${EMOJI.cross} No keys were generated.` });
 
   keys = keys.map(k => typeof k === "string" ? { key: k, __claimed: false } : { ...k, __claimed: false });
@@ -457,16 +405,19 @@ async function startKeyDrop(interaction, count, delay, duration, scriptName) {
       remaining--;
       const drop = activeKeyDrops.get(message.id);
       if (!drop) { clearInterval(interval); return; }
+
       if (remaining > 0) {
         await message.edit({ embeds: [buildEmbed(remaining, false)], components: [disabledRow] }).catch(() => {});
         return;
       }
+
       clearInterval(interval);
       drop.live = true;
 
       const enabledRow = new ActionRowBuilder().addComponents(
         new ButtonBuilder().setCustomId("keydrop_claim").setLabel("Get Key").setEmoji(EMOJI.candy).setStyle(ButtonStyle.Success).setDisabled(false)
       );
+
       await message.edit({ embeds: [buildEmbed(0, true)], components: [enabledRow] }).catch(() => {});
 
       setTimeout(async () => {
@@ -492,7 +443,6 @@ async function startKeyDrop(interaction, count, delay, duration, scriptName) {
 // ============ RESET HWID ============
 async function handleResetHwid(interaction) {
   const userId = interaction.user.id;
-
   const lastReset = hwidCooldowns.get(userId);
   if (lastReset) {
     const elapsed = Date.now() - lastReset;
@@ -523,11 +473,12 @@ async function handleResetHwid(interaction) {
     console.error("Reset HWID error:", error);
     let msg = `${EMOJI.cross} Unable to reset your HWID. Try again later.`;
     if (error.message === "RESET_HWID_NOT_CONFIGURED") msg = `${EMOJI.cross} The HWID reset endpoint is not configured on the website.`;
+    else if (error.message?.startsWith("API_ERROR_")) msg = `${EMOJI.cross} Website error (${error.message}). Try again later.`;
     return interaction.editReply({ embeds: [makeEmbed(`${EMOJI.cross} Error`, msg, 0xDC2626)] });
   }
 }
 
-// ============ GET SCRIPT (avec loader HWID) ============
+// ============ GET SCRIPT ============
 async function handleGetScript(interaction) {
   await interaction.deferReply({ ephemeral: true });
 
@@ -535,7 +486,6 @@ async function handleGetScript(interaction) {
     const userId = interaction.user.id;
     const info = await api.getMyInfo(userId);
 
-    // Vérifie si la key est gelée -> panneau bleu ciel
     if (info?.frozen) {
       return interaction.editReply({
         embeds: [
@@ -569,6 +519,7 @@ async function handleGetScript(interaction) {
         embeds: [makeEmbed(`${EMOJI.cross} Access denied`, `${EMOJI.cross} You do not have a redeemed key or whitelist for this script.`, 0xDC2626)],
       });
     }
+
     if (!scriptName) {
       return interaction.editReply({
         embeds: [makeEmbed(`${EMOJI.cross} Error`, `${EMOJI.cross} No script is linked to your access. Contact an admin.`, 0xDC2626)],
@@ -580,6 +531,9 @@ async function handleGetScript(interaction) {
       if (typeof api.getPrivateRawLink === "function") {
         const res = await api.getPrivateRawLink(userId, scriptName);
         rawUrl = res?.url || res?.rawUrl || null;
+      } else if (typeof api.createPrivateRaw === "function") {
+        const res = await api.createPrivateRaw(userId, scriptName);
+        rawUrl = res?.url || res?.rawUrl || null;
       }
     } catch (e) { console.error("Raw link API error:", e.message); }
 
@@ -589,21 +543,9 @@ async function handleGetScript(interaction) {
       rawUrl = `${base.replace(/\/$/, "")}/${token}`;
     }
 
-    const keyLabel = key || "WHITELIST";
-    const apiBase = (API_BASE_URL || "https://santa-bot-website.onrender.com").replace(/\/$/, "");
-    const verifyUrl = `${apiBase}/api/keys/verify-device`;
-
-    // ⚠️ --key= SANS espace
-    const codeBlock = `--key=${keyLabel}
-local HWID = tostring(game:GetService("RbxAnalyticsService"):GetClientId())
-local ok, res = pcall(function()
-    return game:HttpGet("${verifyUrl}", true, {["Content-Type"]="application/json"}, '{"key":"${keyLabel}","hwid":"' .. HWID .. '"}')
-end)
-if not ok or not res or not string.find(res, "OK") then
-    game:GetService("Players").LocalPlayer:Kick("Key expired or invalid")
-    return
-end
-loadstring(game:HttpGet("${rawUrl}"))()`;
+    // Le loader HWID est maintenant caché à l'intérieur du raw (côté site).
+    // Ici on affiche uniquement le loadstring final.
+    const codeBlock = `loadstring(game:HttpGet("${rawUrl}"))()`;
 
     mobileViewCache.set(`${userId}:${scriptName}`, codeBlock);
 
@@ -649,7 +591,9 @@ client.on("interactionCreate", async interaction => {
         const title = interaction.options.getString("title");
         const description = interaction.options.getString("description");
         const result = await api.getScripts();
-        const scripts = (result.scripts || []).filter(s => typeof s.name === "string" && s.name.length > 0 && s.name.length <= 100).slice(0, 25);
+        const scripts = (result.scripts || [])
+          .filter(s => typeof s.name === "string" && s.name.length > 0 && s.name.length <= 100)
+          .slice(0, 25);
         if (scripts.length === 0) return interaction.editReply({ content: `${EMOJI.cross} No scripts have been created yet. Use \`/createscript\` first.` });
 
         const nonce = crypto.randomUUID();
@@ -685,7 +629,6 @@ client.on("interactionCreate", async interaction => {
         });
       }
 
-      // ============ SKIP TIMER HWID ============
       if (command === "skiptimerhwid") {
         if (!isManager(interaction.member)) return interaction.reply({ content: `${EMOJI.cross} Administrator permission required.`, ephemeral: true });
         await interaction.deferReply({ ephemeral: true });
@@ -705,7 +648,13 @@ client.on("interactionCreate", async interaction => {
 
       if (command === "keydrop") {
         if (!isManager(interaction.member)) return interaction.reply({ content: `${EMOJI.cross} Administrator permission required.`, ephemeral: true });
-        return startKeyDrop(interaction, interaction.options.getInteger("count"), interaction.options.getInteger("delay"), interaction.options.getString("duration"), interaction.options.getString("script"));
+        return startKeyDrop(
+          interaction,
+          interaction.options.getInteger("count"),
+          interaction.options.getInteger("delay"),
+          interaction.options.getString("duration"),
+          interaction.options.getString("script")
+        );
       }
 
       if (command === "generatekeyuser") {
@@ -719,17 +668,24 @@ client.on("interactionCreate", async interaction => {
           let result;
           try { result = await api.createKey(user.id, duration); }
           catch (err) {
-            console.error("API createKey failed, generating locally:", err.message);
+            console.error("API createKey failed:", err.message);
             result = { key: "SANTA-" + crypto.randomBytes(4).toString("hex").toUpperCase() + "-" + crypto.randomBytes(4).toString("hex").toUpperCase() + "-" + crypto.randomBytes(4).toString("hex").toUpperCase() };
           }
+
           const generatedKey = result?.key;
           if (!generatedKey) throw new Error("No key returned by API");
 
           userKeys.set(user.id, { key: generatedKey, scriptName });
-          try { if (typeof api.associateKey === "function") await api.associateKey(generatedKey, user.id, scriptName, duration); } catch (e) { console.error(e.message); }
+          try { if (typeof api.associateKey === "function") await api.associateKey(generatedKey, user.id, scriptName, duration); }
+          catch (e) { console.error("associateKey error:", e.message); }
 
           return interaction.editReply({
-            embeds: [makeEmbed(`${EMOJI.certified} Key Generated`, `Key for ${user}:\n\n\`${generatedKey}\`\n\n${EMOJI.hourglass} Duration: **${duration}**` + (scriptName ? `\n${EMOJI.settings} Script: **${scriptName}**` : ""), 0x22C55E)],
+            embeds: [makeEmbed(
+              `${EMOJI.certified} Key Generated`,
+              `Key for ${user}:\n\n\`${generatedKey}\`\n\n${EMOJI.hourglass} Duration: **${duration}**` +
+                (scriptName ? `\n${EMOJI.settings} Script: **${scriptName}**` : ""),
+              0x22C55E
+            )],
           });
         } catch (error) {
           console.error("generatekeyuser error:", error);
@@ -747,7 +703,8 @@ client.on("interactionCreate", async interaction => {
         );
         return interaction.reply({
           embeds: [makeEmbed(`${EMOJI.cross} Confirm key deletion`, `Delete the key belonging to <@${user.id}>?\nReason: ${reason}`, 0xDC2626)],
-          components: [row], ephemeral: true,
+          components: [row],
+          ephemeral: true,
         });
       }
 
@@ -758,7 +715,11 @@ client.on("interactionCreate", async interaction => {
           new ButtonBuilder().setCustomId(`confirm_script_delete:${encodeURIComponent(name)}`).setLabel("Confirm deletion").setEmoji(EMOJI.certified).setStyle(ButtonStyle.Danger),
           new ButtonBuilder().setCustomId("cancel_script_delete").setLabel("Cancel").setEmoji(EMOJI.cross).setStyle(ButtonStyle.Secondary)
         );
-        return interaction.reply({ embeds: [makeEmbed(`${EMOJI.cross} Delete script?`, `Are you sure you want to delete **${name}**?`, 0xDC2626)], components: [row], ephemeral: true });
+        return interaction.reply({
+          embeds: [makeEmbed(`${EMOJI.cross} Delete script?`, `Are you sure you want to delete **${name}**?`, 0xDC2626)],
+          components: [row],
+          ephemeral: true,
+        });
       }
 
       if (["freeze", "unfreeze"].includes(command)) {
@@ -776,6 +737,7 @@ client.on("interactionCreate", async interaction => {
         const user = interaction.options.getUser("user");
         const script = interaction.options.getString("script");
         const reason = interaction.options.getString("reason") || "No reason provided.";
+
         try {
           if (command === "blacklist") await api.blacklist(user.id, script, reason);
           if (command === "unblacklist") await api.unblacklist(user.id, script);
@@ -790,6 +752,7 @@ client.on("interactionCreate", async interaction => {
           }
           return interaction.editReply({ content: `${EMOJI.certified} \`${command}\` applied to ${user.tag} for script **${script}**.` });
         } catch (err) {
+          console.error(`${command} error:`, err);
           return interaction.editReply({ content: `${EMOJI.cross} Error during \`${command}\`: ${err.message}` });
         }
       }
@@ -799,8 +762,10 @@ client.on("interactionCreate", async interaction => {
         await interaction.deferReply({ ephemeral: true });
         const name = interaction.options.getString("name");
         const file = interaction.options.getAttachment("file");
+
         if (!/\.(lua|luau|txt)$/i.test(file.name)) return interaction.editReply({ content: `${EMOJI.cross} Only .lua, .luau and .txt files are accepted.` });
         if (file.size > 1024 * 1024) return interaction.editReply({ content: `${EMOJI.cross} The file must be smaller than 1 MB.` });
+
         const response = await fetch(file.url);
         if (!response.ok) throw new Error("Could not read uploaded file.");
         const code = await response.text();
@@ -937,14 +902,14 @@ client.on("interactionCreate", async interaction => {
       if (id === "reset_hwid") return handleResetHwid(interaction);
     }
 
-    // ============ REDEEM MODAL ============
     if (interaction.isModalSubmit() && interaction.customId.startsWith("redeem_modal")) {
       await interaction.deferReply({ ephemeral: true });
       const panelScript = interaction.customId.split(":")[1] || null;
       const key = interaction.fields.getTextInputValue("key").trim().toUpperCase();
       userKeys.set(interaction.user.id, { key, scriptName: panelScript });
 
-      try { await api.redeemKey(key, interaction.user.id); } catch (err) { console.error(err.message); }
+      try { await api.redeemKey(key, interaction.user.id); }
+      catch (err) { console.error("Redeem API error (ignored, local accept):", err.message); }
 
       if (interaction.guild) {
         const member = await interaction.guild.members.fetch(interaction.user.id).catch(() => null);
@@ -952,13 +917,23 @@ client.on("interactionCreate", async interaction => {
       }
 
       return interaction.editReply({
-        embeds: [makeEmbed(`${EMOJI.certified} Script key redeemed successfully`, `Script key redeemed successfully ${EMOJI.certified}\n\n${EMOJI.settings} Script: **${panelScript || "Unknown"}**\n${EMOJI.redeemKey} Key: \`${key}\`\n\nYou can now click **Get Script** to get your private raw link.`, 0x22C55E)],
+        embeds: [makeEmbed(
+          `${EMOJI.certified} Script key redeemed successfully`,
+          `Script key redeemed successfully ${EMOJI.certified}\n\n` +
+            `${EMOJI.settings} Script: **${panelScript || "Unknown"}**\n` +
+            `${EMOJI.redeemKey} Key: \`${key}\`\n\n` +
+            `You can now click **Get Script** to get your private raw link.`,
+          0x22C55E
+        )],
       });
     }
   } catch (error) {
     console.error("SANTA BOT interaction error:", error);
     let message = `${EMOJI.cross} An error occurred. Please try again.`;
-    if (error.message === "SANTA_API_NOT_CONFIGURED") message = `${EMOJI.cross} The SANTA website API is not configured yet.`;
+    if (error.message === "SANTA_API_NOT_CONFIGURED") {
+      message = `${EMOJI.cross} The SANTA website API is not configured yet.`;
+    }
+
     if (interaction.isRepliable()) {
       if (interaction.deferred || interaction.replied) {
         await interaction.editReply({ content: message, embeds: [], components: [] }).catch(console.error);
