@@ -42,6 +42,10 @@ const client = new Client({
 const activeTicketCreations = new Set();
 const pendingPanels = new Map();
 
+// Map: messageId (panel message) -> scriptName
+// Used to verify the user redeems a key for the correct script
+const panelMessageScripts = new Map();
+
 // HWID cooldown: 24h per user
 const HWID_COOLDOWN_MS = 24 * 60 * 60 * 1000;
 const hwidCooldowns = new Map();
@@ -87,7 +91,7 @@ async function createTicket(interaction, type) {
 
   if (activeTicketCreations.has(lock)) {
     return interaction.reply({
-      content: "Your ticket is already being created.",
+      content: "## Your ticket is already being created.",
       ephemeral: true,
     });
   }
@@ -105,7 +109,7 @@ async function createTicket(interaction, type) {
 
     if (existing) {
       return interaction.editReply({
-        content: `You already have an open ticket: ${existing}`,
+        content: `## You already have an open ticket: ${existing}`,
       });
     }
 
@@ -151,7 +155,7 @@ async function createTicket(interaction, type) {
 
     const embed = makeEmbed(
       `SANTA BOT ${display}`,
-      "Please don't spam-ping the owner. If you want to close this ticket, click the button below.",
+      "Please do not spam-ping the owner. If you want to close this ticket, click the button below.",
       0x5865F2
     );
 
@@ -385,7 +389,6 @@ async function startKeyDrop(interaction, count, delay, duration, scriptName) {
 
   let keys = [];
 
-  // Try API first, but NEVER block if it fails
   try {
     if (typeof api.createKeyDrop === "function") {
       const result = await api.createKeyDrop(count, duration, scriptName);
@@ -402,7 +405,6 @@ async function startKeyDrop(interaction, count, delay, duration, scriptName) {
     console.error("Keydrop API error (falling back to local keys):", err.message);
   }
 
-  // Fallback local if API gave nothing
   if (!keys.length) {
     for (let i = 0; i < count; i++) {
       keys.push({ key: generateLocalKey(), __claimed: false });
@@ -492,7 +494,6 @@ async function startKeyDrop(interaction, count, delay, duration, scriptName) {
         return;
       }
 
-      // Reached 0 -> live
       clearInterval(interval);
       drop.live = true;
 
@@ -512,7 +513,6 @@ async function startKeyDrop(interaction, count, delay, duration, scriptName) {
         })
         .catch(() => {});
 
-      // Auto-close after 5 minutes
       setTimeout(async () => {
         try {
           const d = activeKeyDrops.get(message.id);
@@ -650,7 +650,7 @@ async function handleGetScript(interaction) {
         embeds: [
           makeEmbed(
             "Access denied",
-            "## You don't have a redeemed key or whitelist for this script.",
+            "## You do not have a redeemed key or whitelist for this script.",
             0xDC2626
           ),
         ],
@@ -1074,10 +1074,13 @@ client.on("interactionCreate", async interaction => {
 
       const channel = await interaction.guild.channels.fetch(pending.channelId);
 
-      await channel.send({
+      const sent = await channel.send({
         embeds: [embed],
         components: [row],
       });
+
+      // Store the script linked to this panel message
+      panelMessageScripts.set(sent.id, scriptName);
 
       return interaction.editReply({
         content: `✅ Panel created.`,
@@ -1101,7 +1104,7 @@ client.on("interactionCreate", async interaction => {
 
         if (!drop.live || Date.now() < drop.endsAt) {
           return interaction.reply({
-            content: "## The key drop hasn't started yet!",
+            content: "## The key drop has not started yet!",
             ephemeral: true,
           });
         }
@@ -1124,14 +1127,31 @@ client.on("interactionCreate", async interaction => {
         availableKey.__claimed = true;
         drop.claimed.add(interaction.user.id);
 
+        // Auto-associate the key with the Discord account
+        try {
+          if (typeof api.associateKey === "function") {
+            await api.associateKey(availableKey.key, interaction.user.id, drop.scriptName, drop.duration);
+          } else if (typeof api.request === "function") {
+            await api.request("/api/keys/associate", "POST", {
+              key: availableKey.key,
+              discordId: interaction.user.id,
+              scriptName: drop.scriptName,
+              duration: drop.duration,
+            });
+          }
+        } catch (e) {
+          console.error("Key auto-association error:", e.message);
+        }
+
         return interaction.reply({
           embeds: [
             makeEmbed(
               "🎉 Key Claimed!",
               `Here is your key:\n\n\`${availableKey.key}\`\n\n` +
-              `Script: **${drop.scriptName}**\n` +
-              `Duration: **${drop.duration}**\n\n` +
-              `Use it with the **Redeem Key** button on the panel.`,
+              `📜 Script: **${drop.scriptName}**\n` +
+              `⏱️ Duration: **${drop.duration}**\n\n` +
+              `This key is now linked to your Discord account.\n` +
+              `Go to the panel of this script and click **Redeem Key**.`,
               0x22C55E
             ),
           ],
@@ -1221,8 +1241,11 @@ client.on("interactionCreate", async interaction => {
       }
 
       if (id === "redeem_key") {
+        // Get the script linked to this panel message
+        const scriptName = panelMessageScripts.get(interaction.message?.id) || null;
+
         const modal = new ModalBuilder()
-          .setCustomId("redeem_modal")
+          .setCustomId(`redeem_modal:${scriptName || "unknown"}`)
           .setTitle("Redeem SANTA Key");
 
         const input = new TextInputBuilder()
@@ -1262,24 +1285,76 @@ client.on("interactionCreate", async interaction => {
     }
 
     // ============ REDEEM MODAL ============
-    if (interaction.isModalSubmit() && interaction.customId === "redeem_modal") {
+    if (interaction.isModalSubmit() && interaction.customId.startsWith("redeem_modal")) {
       await interaction.deferReply({ ephemeral: true });
 
+      const panelScript = interaction.customId.split(":")[1] || null;
       const key = interaction.fields
         .getTextInputValue("key")
         .trim()
         .toUpperCase();
 
-      await api.redeemKey(key, interaction.user.id);
+      try {
+        // Verify the key exists, belongs to this script, and is associated with this Discord user
+        let verification = null;
 
-      if (BUYER_ROLE_ID && interaction.guild) {
-        const role = interaction.guild.roles.cache.get(BUYER_ROLE_ID);
-        if (role) await interaction.member.roles.add(role);
+        if (typeof api.verifyRedeemKey === "function") {
+          verification = await api.verifyRedeemKey(key, interaction.user.id, panelScript);
+        } else if (typeof api.request === "function") {
+          verification = await api.request("/api/keys/verify-redeem", "POST", {
+            key,
+            discordId: interaction.user.id,
+            scriptName: panelScript,
+          });
+        }
+
+        // If API verification fails, block
+        if (!verification || verification.valid !== true) {
+          const reason = verification?.reason || "INVALID_KEY";
+          let msg = "## Invalid key.";
+          if (reason === "WRONG_SCRIPT") msg = "## This key is not for this script.";
+          if (reason === "WRONG_USER") msg = "## This key is not linked to your Discord account.";
+          if (reason === "BLACKLISTED") msg = "## You are blacklisted from this script.";
+          if (reason === "FROZEN") msg = "## This key is frozen.";
+          if (reason === "EXPIRED") msg = "## This key has expired.";
+
+          return interaction.editReply({
+            embeds: [makeEmbed("Error", msg, 0xDC2626)],
+          });
+        }
+
+        // Confirm redeem on the API
+        await api.redeemKey(key, interaction.user.id);
+
+        if (BUYER_ROLE_ID && interaction.guild) {
+          const role = interaction.guild.roles.cache.get(BUYER_ROLE_ID);
+          if (role) await interaction.member.roles.add(role);
+        }
+
+        return interaction.editReply({
+          embeds: [
+            makeEmbed(
+              "✅ Script key redeemed successfully",
+              `## Script key redeemed successfully ✅\n\n` +
+              `📜 Script: **${panelScript || "Unknown"}**\n` +
+              `🔑 Key: \`${key}\`\n\n` +
+              `You can now click **Get Script** to get your private raw link.`,
+              0x22C55E
+            ),
+          ],
+        });
+      } catch (err) {
+        console.error("Redeem modal error:", err);
+
+        let msg = "## Unable to redeem this key. Try again later.";
+        if (err.message === "SANTA_API_NOT_CONFIGURED") {
+          msg = "## The website API is not configured yet.";
+        }
+
+        return interaction.editReply({
+          embeds: [makeEmbed("Error", msg, 0xDC2626)],
+        });
       }
-
-      return interaction.editReply({
-        content: "SANTA key successfully redeemed!",
-      });
     }
   } catch (error) {
     console.error("SANTA BOT interaction error:", error);
