@@ -72,7 +72,12 @@ const SHORTCODES = {
   ":lava:": "<:IMG_7802:1588226603908071527>",
   ":raimbow:": "<:IMG_7800:1588226638666010885>",
   ":robux:": "<:IMG_7803:1588226945597055087>",
-  ":cat:": "<a:IMG_7804:1588227340302024946>",
+  ":kitty:": "<a:IMG_7804:1588227340302024946>",
+  ":garama:": "<:IMG_7808:1588231515765080289>",
+  ":capitano:": "<:IMG_7810:1588232627909951628>",
+  ":cerberus:": "<:IMG_7697:1588232886971011093>",
+  ":gold:": "<:IMG_7812:1588233163447210074>",
+  ":argent:": "<:IMG_7806:1588230367221907509>",
 };
 
 function formatShortcodes(text) {
@@ -106,28 +111,28 @@ function saveBuyerRoles(data) {
   }
 }
 
-let buyerRoles = loadBuyerRoles(); // { [scriptName]: roleId }
+let buyerRoles = loadBuyerRoles();
 
 async function giveBuyerRole(member, scriptName) {
   if (!member || !scriptName) return;
-  const roleId = buyerRoles[scriptName] || (Object.keys(buyerRoles).length === 0 ? BUYER_ROLE_ID : null);
+  const roleId =
+    buyerRoles[scriptName] ||
+    (Object.keys(buyerRoles).length === 0 ? BUYER_ROLE_ID : null);
   if (!roleId) return;
 
   const role = member.guild.roles.cache.get(roleId);
-  if (role) {
-    await member.roles.add(role).catch(() => {});
-  }
+  if (role) await member.roles.add(role).catch(() => {});
 }
 
 async function removeBuyerRole(member, scriptName) {
   if (!member || !scriptName) return;
-  const roleId = buyerRoles[scriptName] || (Object.keys(buyerRoles).length === 0 ? BUYER_ROLE_ID : null);
+  const roleId =
+    buyerRoles[scriptName] ||
+    (Object.keys(buyerRoles).length === 0 ? BUYER_ROLE_ID : null);
   if (!roleId) return;
 
   const role = member.guild.roles.cache.get(roleId);
-  if (role) {
-    await member.roles.remove(role).catch(() => {});
-  }
+  if (role) await member.roles.remove(role).catch(() => {});
 }
 
 function isManager(member) {
@@ -175,10 +180,11 @@ async function createTicket(interaction, type) {
   try {
     await interaction.deferReply({ ephemeral: true });
 
-    const existing = guild.channels.cache.find(channel =>
-      isTicketChannel(channel) &&
-      ticketOwnerId(channel) === user.id &&
-      channel.topic.includes(`:${type}:`)
+    const existing = guild.channels.cache.find(
+      channel =>
+        isTicketChannel(channel) &&
+        ticketOwnerId(channel) === user.id &&
+        channel.topic.includes(`:${type}:`)
     );
 
     if (existing) {
@@ -202,7 +208,10 @@ async function createTicket(interaction, type) {
       type: ChannelType.GuildText,
       topic: `SANTA_TICKET:${user.id}:${type}:${number}`,
       permissionOverwrites: [
-        { id: guild.roles.everyone.id, deny: [PermissionFlagsBits.ViewChannel] },
+        {
+          id: guild.roles.everyone.id,
+          deny: [PermissionFlagsBits.ViewChannel],
+        },
         {
           id: user.id,
           allow: [
@@ -251,9 +260,10 @@ async function createTicket(interaction, type) {
   } catch (error) {
     console.error("Ticket creation error:", error);
     return interaction.editReply({
-      content: error.message === "SANTA_API_NOT_CONFIGURED"
-        ? `${EMOJI.cross} ### The website API is not configured yet.`
-        : `${EMOJI.cross} ### Unable to create your ticket. Please try again later.`,
+      content:
+        error.message === "SANTA_API_NOT_CONFIGURED"
+          ? `${EMOJI.cross} ### The website API is not configured yet.`
+          : `${EMOJI.cross} ### Unable to create your ticket. Please try again later.`,
     });
   } finally {
     activeTicketCreations.delete(lock);
@@ -274,16 +284,23 @@ const commands = [
   new SlashCommandBuilder()
     .setName("panel")
     .setDescription("Create the main SANTA BOT panel")
-    .addStringOption(o => o.setName("title").setDescription("Panel title").setRequired(true))
-    .addStringOption(o => o.setName("description").setDescription("Panel description").setRequired(true)),
+    .addStringOption(o =>
+      o.setName("title").setDescription("Panel title").setRequired(true)
+    )
+    .addStringOption(o =>
+      o.setName("description").setDescription("Panel description").setRequired(true)
+    ),
 
   new SlashCommandBuilder()
     .setName("panelpurchase")
     .setDescription("Create the purchase panel")
-    .addStringOption(o => o.setName("title").setDescription("Panel title").setRequired(true))
-    .addStringOption(o => o.setName("description").setDescription("Panel description").setRequired(true)),
+    .addStringOption(o =>
+      o.setName("title").setDescription("Panel title").setRequired(true)
+    )
+    .addStringOption(o =>
+      o.setName("description").setDescription("Panel description").setRequired(true)
+    ),
 
-  // ============ SETBUYERROLE ============
   new SlashCommandBuilder()
     .setName("setbuyerrole")
     .setDescription("Set the role given when a user redeems a key or is whitelisted for a script")
@@ -297,84 +314,148 @@ const commands = [
   new SlashCommandBuilder()
     .setName("generatekeyuser")
     .setDescription("Generate a key for a user")
-    .addUserOption(o => o.setName("user").setDescription("User who will receive the key").setRequired(true))
+    .addUserOption(o =>
+      o.setName("user").setDescription("User who will receive the key").setRequired(true)
+    )
     .addStringOption(o =>
-      o.setName("duration").setDescription("Choose the key duration").setRequired(true).addChoices(...durationChoices)
+      o
+        .setName("duration")
+        .setDescription("Choose the key duration")
+        .setRequired(true)
+        .addChoices(...durationChoices)
     ),
 
   new SlashCommandBuilder()
     .setName("deletekeyuser")
     .setDescription("Delete a user's key")
-    .addUserOption(o => o.setName("user").setDescription("User").setRequired(true))
-    .addStringOption(o => o.setName("reason").setDescription("Reason").setRequired(false)),
+    .addUserOption(o =>
+      o.setName("user").setDescription("User").setRequired(true)
+    )
+    .addStringOption(o =>
+      o.setName("reason").setDescription("Reason").setRequired(false)
+    ),
 
   new SlashCommandBuilder()
     .setName("freeze")
     .setDescription("Freeze a key")
-    .addStringOption(o => o.setName("key").setDescription("Key").setRequired(true)),
+    .addStringOption(o =>
+      o.setName("key").setDescription("Key").setRequired(true)
+    ),
 
   new SlashCommandBuilder()
     .setName("unfreeze")
     .setDescription("Unfreeze a key")
-    .addStringOption(o => o.setName("key").setDescription("Key").setRequired(true)),
+    .addStringOption(o =>
+      o.setName("key").setDescription("Key").setRequired(true)
+    ),
 
   new SlashCommandBuilder()
     .setName("blacklist")
     .setDescription("Blacklist a user from a script")
-    .addUserOption(o => o.setName("user").setDescription("User").setRequired(true))
-    .addStringOption(o => o.setName("script").setDescription("Script name").setRequired(true))
-    .addStringOption(o => o.setName("reason").setDescription("Reason").setRequired(false)),
+    .addUserOption(o =>
+      o.setName("user").setDescription("User").setRequired(true)
+    )
+    .addStringOption(o =>
+      o.setName("script").setDescription("Script name").setRequired(true)
+    )
+    .addStringOption(o =>
+      o.setName("reason").setDescription("Reason").setRequired(false)
+    ),
 
   new SlashCommandBuilder()
     .setName("unblacklist")
     .setDescription("Remove a user from a script blacklist")
-    .addUserOption(o => o.setName("user").setDescription("User").setRequired(true))
-    .addStringOption(o => o.setName("script").setDescription("Script name").setRequired(true)),
+    .addUserOption(o =>
+      o.setName("user").setDescription("User").setRequired(true)
+    )
+    .addStringOption(o =>
+      o.setName("script").setDescription("Script name").setRequired(true)
+    ),
 
   new SlashCommandBuilder()
     .setName("whitelist")
     .setDescription("Whitelist a user for a script")
-    .addUserOption(o => o.setName("user").setDescription("User").setRequired(true))
-    .addStringOption(o => o.setName("script").setDescription("Script name").setRequired(true))
-    .addStringOption(o => o.setName("reason").setDescription("Reason").setRequired(false)),
+    .addUserOption(o =>
+      o.setName("user").setDescription("User").setRequired(true)
+    )
+    .addStringOption(o =>
+      o.setName("script").setDescription("Script name").setRequired(true)
+    )
+    .addStringOption(o =>
+      o.setName("reason").setDescription("Reason").setRequired(false)
+    ),
 
   new SlashCommandBuilder()
     .setName("unwhitelist")
     .setDescription("Remove a user from a script whitelist")
-    .addUserOption(o => o.setName("user").setDescription("User").setRequired(true))
-    .addStringOption(o => o.setName("script").setDescription("Script name").setRequired(true)),
+    .addUserOption(o =>
+      o.setName("user").setDescription("User").setRequired(true)
+    )
+    .addStringOption(o =>
+      o.setName("script").setDescription("Script name").setRequired(true)
+    ),
 
   new SlashCommandBuilder()
     .setName("createscript")
     .setDescription("Create a script")
-    .addStringOption(o => o.setName("name").setDescription("Script name").setRequired(true))
-    .addAttachmentOption(o => o.setName("file").setDescription("Script file").setRequired(true)),
+    .addStringOption(o =>
+      o.setName("name").setDescription("Script name").setRequired(true)
+    )
+    .addAttachmentOption(o =>
+      o.setName("file").setDescription("Script file").setRequired(true)
+    ),
 
   new SlashCommandBuilder()
     .setName("deletescript")
     .setDescription("Delete a script")
-    .addStringOption(o => o.setName("name").setDescription("Script name").setRequired(true)),
+    .addStringOption(o =>
+      o.setName("name").setDescription("Script name").setRequired(true)
+    ),
 
   new SlashCommandBuilder()
     .setName("keydrop")
     .setDescription("Create a key drop")
-    .addIntegerOption(o => o.setName("count").setDescription("Number of keys").setMinValue(1).setMaxValue(50).setRequired(true))
-    .addIntegerOption(o => o.setName("delay").setDescription("Countdown seconds").setMinValue(5).setMaxValue(840).setRequired(true))
-    .addStringOption(o => o.setName("duration").setDescription("Key duration").setRequired(true).addChoices(...durationChoices))
-    .addStringOption(o => o.setName("script").setDescription("Script linked to the dropped keys").setRequired(true)),
+    .addIntegerOption(o =>
+      o
+        .setName("count")
+        .setDescription("Number of keys")
+        .setMinValue(1)
+        .setMaxValue(50)
+        .setRequired(true)
+    )
+    .addIntegerOption(o =>
+      o
+        .setName("delay")
+        .setDescription("Countdown seconds")
+        .setMinValue(5)
+        .setMaxValue(840)
+        .setRequired(true)
+    )
+    .addStringOption(o =>
+      o
+        .setName("duration")
+        .setDescription("Key duration")
+        .setRequired(true)
+        .addChoices(...durationChoices)
+    )
+    .addStringOption(o =>
+      o.setName("script").setDescription("Script linked to the dropped keys").setRequired(true)
+    ),
 ];
 
 async function publishPanel(interaction, embed, components) {
   await interaction.channel.send({ embeds: [embed], components });
-  return interaction.reply({ content: `${EMOJI.certified} Panel created.`, ephemeral: true });
+  return interaction.reply({
+    content: `${EMOJI.certified} Panel created.`,
+    ephemeral: true,
+  });
 }
 
 async function registerCommands() {
   const rest = new REST({ version: "10" }).setToken(DISCORD_TOKEN);
-  await rest.put(
-    Routes.applicationGuildCommands(CLIENT_ID, GUILD_ID),
-    { body: commands.map(c => c.toJSON()) }
-  );
+  await rest.put(Routes.applicationGuildCommands(CLIENT_ID, GUILD_ID), {
+    body: commands.map(c => c.toJSON()),
+  });
   console.log("SANTA BOT commands registered.");
 }
 
@@ -385,8 +466,10 @@ async function startKeyDrop(interaction, count, delay, duration, scriptName) {
   function generateLocalKey() {
     return (
       "SANTA-" +
-      crypto.randomBytes(4).toString("hex").toUpperCase() + "-" +
-      crypto.randomBytes(4).toString("hex").toUpperCase() + "-" +
+      crypto.randomBytes(4).toString("hex").toUpperCase() +
+      "-" +
+      crypto.randomBytes(4).toString("hex").toUpperCase() +
+      "-" +
       crypto.randomBytes(4).toString("hex").toUpperCase()
     );
   }
@@ -396,10 +479,12 @@ async function startKeyDrop(interaction, count, delay, duration, scriptName) {
   try {
     if (typeof api.createKeyDrop === "function") {
       const result = await api.createKeyDrop(count, duration, scriptName);
-      if (result && Array.isArray(result.keys) && result.keys.length > 0) keys = result.keys;
+      if (result && Array.isArray(result.keys) && result.keys.length > 0)
+        keys = result.keys;
     } else if (typeof api.generateDropKeys === "function") {
       const result = await api.generateDropKeys(count, duration, scriptName);
-      if (result && Array.isArray(result.keys) && result.keys.length > 0) keys = result.keys;
+      if (result && Array.isArray(result.keys) && result.keys.length > 0)
+        keys = result.keys;
     }
   } catch (err) {
     console.error("Keydrop API error (falling back to local keys):", err.message);
@@ -415,30 +500,36 @@ async function startKeyDrop(interaction, count, delay, duration, scriptName) {
     return interaction.editReply({ content: `${EMOJI.cross} ### No keys were generated.` });
   }
 
-  keys = keys.map(k => (typeof k === "string" ? { key: k, __claimed: false } : { ...k, __claimed: false }));
+  keys = keys.map(k =>
+    typeof k === "string" ? { key: k, __claimed: false } : { ...k, __claimed: false }
+  );
 
   const endsAt = Date.now() + delay * 1000;
 
   const buildEmbed = (remaining, live) => {
     const embed = new EmbedBuilder()
-      .setTitle(live
-        ? `${EMOJI.candy} SANTA KEY DROP — LIVE ${EMOJI.candy}`
-        : `${EMOJI.candy} SANTA KEY DROP ${EMOJI.candy}`)
+      .setTitle(
+        live
+          ? `${EMOJI.candy} SANTA KEY DROP — LIVE ${EMOJI.candy}`
+          : `${EMOJI.candy} SANTA KEY DROP ${EMOJI.candy}`
+      )
       .setColor(live ? 0x22C55E : 0x7C3AED)
       .setFooter({ text: "SANTA BOT • Key Drop" });
 
-    embed.setDescription(formatShortcodes(
-      live
-        ? `${EMOJI.downArrow} **${keys.length}** key(s) available!\n\n` +
-          `${EMOJI.settings} Script: **${scriptName}**\n` +
-          `${EMOJI.hourglass} Duration: **${duration}**\n\n` +
-          `${EMOJI.certified} **DROP IS LIVE!** Click the button below to get your key!`
-        : `${EMOJI.downArrow} **${keys.length}** key(s) will be dropped!\n\n` +
-          `${EMOJI.settings} Script: **${scriptName}**\n` +
-          `${EMOJI.hourglass} Duration: **${duration}**\n\n` +
-          `${EMOJI.hourglass} Countdown: **${remaining}s**\n` +
-          `${EMOJI.downArrow} Click the button below when the drop starts!`
-    ));
+    embed.setDescription(
+      formatShortcodes(
+        live
+          ? `${EMOJI.downArrow} **${keys.length}** key(s) available!\n\n` +
+              `${EMOJI.settings} Script: **${scriptName}**\n` +
+              `${EMOJI.hourglass} Duration: **${duration}**\n\n` +
+              `${EMOJI.certified} **DROP IS LIVE!** Click the button below to get your key!`
+          : `${EMOJI.downArrow} **${keys.length}** key(s) will be dropped!\n\n` +
+              `${EMOJI.settings} Script: **${scriptName}**\n` +
+              `${EMOJI.hourglass} Duration: **${duration}**\n\n` +
+              `${EMOJI.hourglass} Countdown: **${remaining}s**\n` +
+              `${EMOJI.downArrow} Click the button below when the drop starts!`
+      )
+    );
     return embed;
   };
 
@@ -478,13 +569,18 @@ async function startKeyDrop(interaction, count, delay, duration, scriptName) {
     try {
       remaining--;
       const drop = activeKeyDrops.get(message.id);
-      if (!drop) { clearInterval(interval); return; }
+      if (!drop) {
+        clearInterval(interval);
+        return;
+      }
 
       if (remaining > 0) {
-        await message.edit({
-          embeds: [buildEmbed(remaining, false)],
-          components: [disabledRow],
-        }).catch(() => {});
+        await message
+          .edit({
+            embeds: [buildEmbed(remaining, false)],
+            components: [disabledRow],
+          })
+          .catch(() => {});
         return;
       }
 
@@ -500,10 +596,12 @@ async function startKeyDrop(interaction, count, delay, duration, scriptName) {
           .setDisabled(false)
       );
 
-      await message.edit({
-        embeds: [buildEmbed(0, true)],
-        components: [enabledRow],
-      }).catch(() => {});
+      await message
+        .edit({
+          embeds: [buildEmbed(0, true)],
+          components: [enabledRow],
+        })
+        .catch(() => {});
 
       setTimeout(async () => {
         try {
@@ -521,14 +619,18 @@ async function startKeyDrop(interaction, count, delay, duration, scriptName) {
 
           const closedEmbed = new EmbedBuilder()
             .setTitle(`${EMOJI.cross} SANTA KEY DROP ENDED`)
-            .setDescription(formatShortcodes(
-              `This drop has ended.\n` +
-              `**${d.claimed.size}** key(s) were claimed out of **${d.keys.length}**.`
-            ))
+            .setDescription(
+              formatShortcodes(
+                `This drop has ended.\n` +
+                  `**${d.claimed.size}** key(s) were claimed out of **${d.keys.length}**.`
+              )
+            )
             .setColor(0x6B7280)
             .setFooter({ text: "SANTA BOT • Key Drop" });
 
-          await message.edit({ embeds: [closedEmbed], components: [closeRow] }).catch(() => {});
+          await message
+            .edit({ embeds: [closedEmbed], components: [closeRow] })
+            .catch(() => {});
           activeKeyDrops.delete(message.id);
         } catch (e) {
           console.error("Keydrop close error:", e);
@@ -559,7 +661,7 @@ async function handleResetHwid(interaction) {
           makeEmbed(
             `${EMOJI.hourglass} Cooldown active`,
             `${EMOJI.cross} ### You already used your HWID reset recently.\n\n` +
-            `${EMOJI.hourglass} Try again in **${hours}h ${minutes}m ${seconds}s**.`,
+              `${EMOJI.hourglass} Try again in **${hours}h ${minutes}m ${seconds}s**.`,
             0xDC2626
           ),
         ],
@@ -582,9 +684,9 @@ async function handleResetHwid(interaction) {
         makeEmbed(
           `${EMOJI.certified} HWID Reset Complete`,
           "Your device has been reset successfully.\n\n" +
-          "The phone autosaves were deleted.\n" +
-          "You can now reconnect with a new device.\n\n" +
-          `${EMOJI.hourglass} Next reset available in **24h**.`,
+            "The phone autosaves were deleted.\n" +
+            "You can now reconnect with a new device.\n\n" +
+            `${EMOJI.hourglass} Next reset available in **24h**.`,
           0x22C55E
         ),
       ],
@@ -597,7 +699,9 @@ async function handleResetHwid(interaction) {
     } else if (error.message?.startsWith("API_ERROR_")) {
       msg = `${EMOJI.cross} ### Website error (${error.message}). Try again later.`;
     }
-    return interaction.editReply({ embeds: [makeEmbed(`${EMOJI.cross} Error`, msg, 0xDC2626)] });
+    return interaction.editReply({
+      embeds: [makeEmbed(`${EMOJI.cross} Error`, msg, 0xDC2626)],
+    });
   }
 }
 
@@ -611,33 +715,42 @@ async function handleGetScript(interaction) {
 
     const key = info?.key || info?.redeemKey || info?.santaKey || info?.user?.key || null;
     const whitelisted = Boolean(
-      info?.whitelisted || info?.whitelist || info?.user?.whitelisted ||
-      (Array.isArray(info?.scripts) && info.scripts.length > 0) ||
-      (Array.isArray(info?.whitelistScripts) && info.whitelistScripts.length > 0)
+      info?.whitelisted ||
+        info?.whitelist ||
+        info?.user?.whitelisted ||
+        (Array.isArray(info?.scripts) && info.scripts.length > 0) ||
+        (Array.isArray(info?.whitelistScripts) && info.whitelistScripts.length > 0)
     );
     const scriptName =
-      info?.script || info?.scriptName || info?.user?.script || info?.user?.scriptName ||
+      info?.script ||
+      info?.scriptName ||
+      info?.user?.script ||
+      info?.user?.scriptName ||
       (Array.isArray(info?.scripts) && info.scripts[0]) ||
       (Array.isArray(info?.whitelistScripts) && info.whitelistScripts[0]) ||
       null;
 
     if (!key && !whitelisted) {
       return interaction.editReply({
-        embeds: [makeEmbed(
-          `${EMOJI.cross} Access denied`,
-          `${EMOJI.cross} ### You do not have a redeemed key or whitelist for this script.`,
-          0xDC2626
-        )],
+        embeds: [
+          makeEmbed(
+            `${EMOJI.cross} Access denied`,
+            `${EMOJI.cross} ### You do not have a redeemed key or whitelist for this script.`,
+            0xDC2626
+          ),
+        ],
       });
     }
 
     if (!scriptName) {
       return interaction.editReply({
-        embeds: [makeEmbed(
-          `${EMOJI.cross} Error`,
-          `${EMOJI.cross} ### No script is linked to your access. Contact an admin.`,
-          0xDC2626
-        )],
+        embeds: [
+          makeEmbed(
+            `${EMOJI.cross} Error`,
+            `${EMOJI.cross} ### No script is linked to your access. Contact an admin.`,
+            0xDC2626
+          ),
+        ],
       });
     }
 
@@ -673,8 +786,10 @@ async function handleGetScript(interaction) {
           .setTitle(`${EMOJI.getScript} Script: ${scriptName}`)
           .setDescription(
             "Copy the code below and run it in your executor:\n\n" +
-            "```lua\n" + codeBlock + "\n```\n\n" +
-            `${EMOJI.settings} **This raw link is private and unique to your account.** Do not share it.`
+              "```lua\n" +
+              codeBlock +
+              "\n```\n\n" +
+              `${EMOJI.settings} **This raw link is private and unique to your account.** Do not share it.`
           )
           .setColor(0x7C3AED)
           .setFooter({ text: "SANTA BOT • Get Script" }),
@@ -686,7 +801,9 @@ async function handleGetScript(interaction) {
     if (error.message === "RAW_LINK_GENERATION_FAILED") {
       msg = `${EMOJI.cross} ### Unable to generate the private raw link.`;
     }
-    return interaction.editReply({ embeds: [makeEmbed(`${EMOJI.cross} Error`, msg, 0xDC2626)] });
+    return interaction.editReply({
+      embeds: [makeEmbed(`${EMOJI.cross} Error`, msg, 0xDC2626)],
+    });
   }
 }
 
@@ -698,7 +815,10 @@ client.on("interactionCreate", async interaction => {
 
       if (command === "panel") {
         if (!isManager(interaction.member)) {
-          return interaction.reply({ content: `${EMOJI.cross} ### Administrator permission required.`, ephemeral: true });
+          return interaction.reply({
+            content: `${EMOJI.cross} ### Administrator permission required.`,
+            ephemeral: true,
+          });
         }
         await interaction.deferReply({ ephemeral: true });
 
@@ -706,11 +826,18 @@ client.on("interactionCreate", async interaction => {
         const description = interaction.options.getString("description");
         const result = await api.getScripts();
         const scripts = (result.scripts || [])
-          .filter(s => typeof s.name === "string" && s.name.length > 0 && s.name.length <= 100)
+          .filter(
+            s =>
+              typeof s.name === "string" &&
+              s.name.length > 0 &&
+              s.name.length <= 100
+          )
           .slice(0, 25);
 
         if (scripts.length === 0) {
-          return interaction.editReply({ content: `${EMOJI.cross} ### No scripts have been created yet. Use \`/createscript\` first.` });
+          return interaction.editReply({
+            content: `${EMOJI.cross} ### No scripts have been created yet. Use \`/createscript\` first.`,
+          });
         }
 
         const nonce = crypto.randomUUID();
@@ -725,11 +852,13 @@ client.on("interactionCreate", async interaction => {
         const menu = new StringSelectMenuBuilder()
           .setCustomId(`panel_script:${nonce}`)
           .setPlaceholder("Choose a script for this panel")
-          .addOptions(scripts.map(s => ({
-            label: s.name,
-            value: s.name,
-            description: `Select ${s.name}`,
-          })));
+          .addOptions(
+            scripts.map(s => ({
+              label: s.name,
+              value: s.name,
+              description: `Select ${s.name}`,
+            }))
+          );
 
         return interaction.editReply({
           content: `${EMOJI.downArrow} Choose the script for your panel:`,
@@ -739,23 +868,36 @@ client.on("interactionCreate", async interaction => {
 
       if (command === "panelpurchase") {
         if (!isManager(interaction.member)) {
-          return interaction.reply({ content: `${EMOJI.cross} ### Administrator permission required.`, ephemeral: true });
+          return interaction.reply({
+            content: `${EMOJI.cross} ### Administrator permission required.`,
+            ephemeral: true,
+          });
         }
         const embed = makeEmbed(
           `${EMOJI.candy} ${interaction.options.getString("title")}`,
           interaction.options.getString("description")
         );
         const row = new ActionRowBuilder().addComponents(
-          new ButtonBuilder().setCustomId("purchase").setLabel("Purchase").setEmoji(EMOJI.candy).setStyle(ButtonStyle.Primary),
-          new ButtonBuilder().setCustomId("need_help").setLabel("Need Help").setEmoji(EMOJI.settings).setStyle(ButtonStyle.Danger)
+          new ButtonBuilder()
+            .setCustomId("purchase")
+            .setLabel("Purchase")
+            .setEmoji(EMOJI.candy)
+            .setStyle(ButtonStyle.Primary),
+          new ButtonBuilder()
+            .setCustomId("need_help")
+            .setLabel("Need Help")
+            .setEmoji(EMOJI.settings)
+            .setStyle(ButtonStyle.Danger)
         );
         return publishPanel(interaction, embed, [row]);
       }
 
-      // ============ SETBUYERROLE ============
       if (command === "setbuyerrole") {
         if (!isManager(interaction.member)) {
-          return interaction.reply({ content: `${EMOJI.cross} ### Administrator permission required.`, ephemeral: true });
+          return interaction.reply({
+            content: `${EMOJI.cross} ### Administrator permission required.`,
+            ephemeral: true,
+          });
         }
         await interaction.deferReply({ ephemeral: true });
 
@@ -766,19 +908,24 @@ client.on("interactionCreate", async interaction => {
         saveBuyerRoles(buyerRoles);
 
         return interaction.editReply({
-          embeds: [makeEmbed(
-            `${EMOJI.certified} Buyer role set`,
-            `${EMOJI.settings} Script: **${script}**\n` +
-            `${EMOJI.certified} Role: ${role}\n\n` +
-            `Users who **redeem a key** or get **whitelisted** for this script will receive this role automatically.`,
-            0x22C55E
-          )],
+          embeds: [
+            makeEmbed(
+              `${EMOJI.certified} Buyer role set`,
+              `${EMOJI.settings} Script: **${script}**\n` +
+                `${EMOJI.certified} Role: ${role}\n\n` +
+                `Users who **redeem a key** or get **whitelisted** for this script will receive this role automatically.`,
+              0x22C55E
+            ),
+          ],
         });
       }
 
       if (command === "keydrop") {
         if (!isManager(interaction.member)) {
-          return interaction.reply({ content: `${EMOJI.cross} ### Administrator permission required.`, ephemeral: true });
+          return interaction.reply({
+            content: `${EMOJI.cross} ### Administrator permission required.`,
+            ephemeral: true,
+          });
         }
         return startKeyDrop(
           interaction,
@@ -791,7 +938,10 @@ client.on("interactionCreate", async interaction => {
 
       if (command === "generatekeyuser") {
         if (!isManager(interaction.member)) {
-          return interaction.reply({ content: `${EMOJI.cross} ### Administrator permission required.`, ephemeral: true });
+          return interaction.reply({
+            content: `${EMOJI.cross} ### Administrator permission required.`,
+            ephemeral: true,
+          });
         }
         await interaction.deferReply({ ephemeral: true });
         const user = interaction.options.getUser("user");
@@ -804,16 +954,33 @@ client.on("interactionCreate", async interaction => {
 
       if (command === "deletekeyuser") {
         if (!isManager(interaction.member)) {
-          return interaction.reply({ content: `${EMOJI.cross} ### Administrator permission required.`, ephemeral: true });
+          return interaction.reply({
+            content: `${EMOJI.cross} ### Administrator permission required.`,
+            ephemeral: true,
+          });
         }
         const user = interaction.options.getUser("user");
         const reason = interaction.options.getString("reason") || "No reason provided.";
         const row = new ActionRowBuilder().addComponents(
-          new ButtonBuilder().setCustomId(`confirm_delete_${user.id}`).setLabel("Confirm").setEmoji(EMOJI.certified).setStyle(ButtonStyle.Danger),
-          new ButtonBuilder().setCustomId("cancel_delete").setLabel("Cancel").setEmoji(EMOJI.cross).setStyle(ButtonStyle.Secondary)
+          new ButtonBuilder()
+            .setCustomId(`confirm_delete_${user.id}`)
+            .setLabel("Confirm")
+            .setEmoji(EMOJI.certified)
+            .setStyle(ButtonStyle.Danger),
+          new ButtonBuilder()
+            .setCustomId("cancel_delete")
+            .setLabel("Cancel")
+            .setEmoji(EMOJI.cross)
+            .setStyle(ButtonStyle.Secondary)
         );
         return interaction.reply({
-          embeds: [makeEmbed(`${EMOJI.cross} Confirm key deletion`, `Delete the key belonging to <@${user.id}>?\nReason: ${reason}`, 0xDC2626)],
+          embeds: [
+            makeEmbed(
+              `${EMOJI.cross} Confirm key deletion`,
+              `Delete the key belonging to <@${user.id}>?\nReason: ${reason}`,
+              0xDC2626
+            ),
+          ],
           components: [row],
           ephemeral: true,
         });
@@ -821,15 +988,32 @@ client.on("interactionCreate", async interaction => {
 
       if (command === "deletescript") {
         if (!isManager(interaction.member)) {
-          return interaction.reply({ content: `${EMOJI.cross} ### Administrator permission required.`, ephemeral: true });
+          return interaction.reply({
+            content: `${EMOJI.cross} ### Administrator permission required.`,
+            ephemeral: true,
+          });
         }
         const name = interaction.options.getString("name");
         const row = new ActionRowBuilder().addComponents(
-          new ButtonBuilder().setCustomId(`confirm_script_delete:${encodeURIComponent(name)}`).setLabel("Confirm deletion").setEmoji(EMOJI.certified).setStyle(ButtonStyle.Danger),
-          new ButtonBuilder().setCustomId("cancel_script_delete").setLabel("Cancel").setEmoji(EMOJI.cross).setStyle(ButtonStyle.Secondary)
+          new ButtonBuilder()
+            .setCustomId(`confirm_script_delete:${encodeURIComponent(name)}`)
+            .setLabel("Confirm deletion")
+            .setEmoji(EMOJI.certified)
+            .setStyle(ButtonStyle.Danger),
+          new ButtonBuilder()
+            .setCustomId("cancel_script_delete")
+            .setLabel("Cancel")
+            .setEmoji(EMOJI.cross)
+            .setStyle(ButtonStyle.Secondary)
         );
         return interaction.reply({
-          embeds: [makeEmbed(`${EMOJI.cross} Delete script?`, `Are you sure you want to delete **${name}**?`, 0xDC2626)],
+          embeds: [
+            makeEmbed(
+              `${EMOJI.cross} Delete script?`,
+              `Are you sure you want to delete **${name}**?`,
+              0xDC2626
+            ),
+          ],
           components: [row],
           ephemeral: true,
         });
@@ -837,18 +1021,26 @@ client.on("interactionCreate", async interaction => {
 
       if (["freeze", "unfreeze"].includes(command)) {
         if (!isManager(interaction.member)) {
-          return interaction.reply({ content: `${EMOJI.cross} ### Administrator permission required.`, ephemeral: true });
+          return interaction.reply({
+            content: `${EMOJI.cross} ### Administrator permission required.`,
+            ephemeral: true,
+          });
         }
         await interaction.deferReply({ ephemeral: true });
         const key = interaction.options.getString("key");
         if (command === "freeze") await api.freezeKey(key);
         else await api.unfreezeKey(key);
-        return interaction.editReply({ content: `${EMOJI.certified} Key operation completed: ${command}.` });
+        return interaction.editReply({
+          content: `${EMOJI.certified} Key operation completed: ${command}.`,
+        });
       }
 
       if (["blacklist", "unblacklist", "whitelist", "unwhitelist"].includes(command)) {
         if (!isManager(interaction.member)) {
-          return interaction.reply({ content: `${EMOJI.cross} ### Administrator permission required.`, ephemeral: true });
+          return interaction.reply({
+            content: `${EMOJI.cross} ### Administrator permission required.`,
+            ephemeral: true,
+          });
         }
         await interaction.deferReply({ ephemeral: true });
 
@@ -862,17 +1054,12 @@ client.on("interactionCreate", async interaction => {
           if (command === "whitelist") await api.whitelist(user.id, script, reason);
           if (command === "unwhitelist") await api.unwhitelist(user.id, script);
 
-          // ============ GESTION DU RÔLE BUYER ============
           const member = await interaction.guild.members.fetch(user.id).catch(() => null);
 
           if (member) {
-            if (command === "whitelist") {
-              await giveBuyerRole(member, script);
-            } else if (command === "unwhitelist") {
-              await removeBuyerRole(member, script);
-            } else if (command === "blacklist") {
-              await removeBuyerRole(member, script);
-            }
+            if (command === "whitelist") await giveBuyerRole(member, script);
+            else if (command === "unwhitelist") await removeBuyerRole(member, script);
+            else if (command === "blacklist") await removeBuyerRole(member, script);
           }
 
           return interaction.editReply({
@@ -880,30 +1067,41 @@ client.on("interactionCreate", async interaction => {
           });
         } catch (err) {
           console.error(`${command} error:`, err);
-          return interaction.editReply({ content: `${EMOJI.cross} ### Error during \`${command}\`: ${err.message}` });
+          return interaction.editReply({
+            content: `${EMOJI.cross} ### Error during \`${command}\`: ${err.message}`,
+          });
         }
       }
 
       if (command === "createscript") {
         if (!isManager(interaction.member)) {
-          return interaction.reply({ content: `${EMOJI.cross} ### Administrator permission required.`, ephemeral: true });
+          return interaction.reply({
+            content: `${EMOJI.cross} ### Administrator permission required.`,
+            ephemeral: true,
+          });
         }
         await interaction.deferReply({ ephemeral: true });
         const name = interaction.options.getString("name");
         const file = interaction.options.getAttachment("file");
 
         if (!/\.(lua|luau|txt)$/i.test(file.name)) {
-          return interaction.editReply({ content: `${EMOJI.cross} ### Only .lua, .luau and .txt files are accepted.` });
+          return interaction.editReply({
+            content: `${EMOJI.cross} ### Only .lua, .luau and .txt files are accepted.`,
+          });
         }
         if (file.size > 1024 * 1024) {
-          return interaction.editReply({ content: `${EMOJI.cross} ### The file must be smaller than 1 MB.` });
+          return interaction.editReply({
+            content: `${EMOJI.cross} ### The file must be smaller than 1 MB.`,
+          });
         }
 
         const response = await fetch(file.url);
         if (!response.ok) throw new Error("Could not read uploaded file.");
         const code = await response.text();
         await api.createScript(name, code);
-        return interaction.editReply({ content: `${EMOJI.certified} Script "${name}" created successfully.` });
+        return interaction.editReply({
+          content: `${EMOJI.certified} Script "${name}" created successfully.`,
+        });
       }
     }
 
@@ -914,10 +1112,16 @@ client.on("interactionCreate", async interaction => {
       const pending = pendingPanels.get(nonce);
 
       if (!pending) {
-        return interaction.update({ content: `${EMOJI.cross} ### This panel selection has expired. Run \`/panel\` again.`, components: [] });
+        return interaction.update({
+          content: `${EMOJI.cross} ### This panel selection has expired. Run \`/panel\` again.`,
+          components: [],
+        });
       }
       if (interaction.user.id !== pending.userId || !isManager(interaction.member)) {
-        return interaction.reply({ content: `${EMOJI.cross} ### You cannot use someone else's panel selection.`, ephemeral: true });
+        return interaction.reply({
+          content: `${EMOJI.cross} ### You cannot use someone else's panel selection.`,
+          ephemeral: true,
+        });
       }
 
       const scriptName = interaction.values[0];
@@ -927,17 +1131,36 @@ client.on("interactionCreate", async interaction => {
       const embed = makeEmbed(pending.title, pending.description);
 
       const row = new ActionRowBuilder().addComponents(
-        new ButtonBuilder().setCustomId("get_script").setLabel("Get Script").setEmoji(EMOJI.getScript).setStyle(ButtonStyle.Success),
-        new ButtonBuilder().setCustomId("reset_hwid").setLabel("Reset HWID").setEmoji(EMOJI.resetHwid).setStyle(ButtonStyle.Secondary),
-        new ButtonBuilder().setCustomId("redeem_key").setLabel("Redeem Key").setEmoji(EMOJI.redeemKey).setStyle(ButtonStyle.Primary),
-        new ButtonBuilder().setCustomId("my_info").setLabel("My Info").setEmoji(EMOJI.myInfo).setStyle(ButtonStyle.Secondary)
+        new ButtonBuilder()
+          .setCustomId("get_script")
+          .setLabel("Get Script")
+          .setEmoji(EMOJI.getScript)
+          .setStyle(ButtonStyle.Success),
+        new ButtonBuilder()
+          .setCustomId("reset_hwid")
+          .setLabel("Reset HWID")
+          .setEmoji(EMOJI.resetHwid)
+          .setStyle(ButtonStyle.Secondary),
+        new ButtonBuilder()
+          .setCustomId("redeem_key")
+          .setLabel("Redeem Key")
+          .setEmoji(EMOJI.redeemKey)
+          .setStyle(ButtonStyle.Primary),
+        new ButtonBuilder()
+          .setCustomId("my_info")
+          .setLabel("My Info")
+          .setEmoji(EMOJI.myInfo)
+          .setStyle(ButtonStyle.Secondary)
       );
 
       const channel = await interaction.guild.channels.fetch(pending.channelId);
       const sent = await channel.send({ embeds: [embed], components: [row] });
       panelMessageScripts.set(sent.id, scriptName);
 
-      return interaction.editReply({ content: `${EMOJI.certified} ### Panel created.`, components: [] });
+      return interaction.editReply({
+        content: `${EMOJI.certified} ### Panel created.`,
+        components: [],
+      });
     }
 
     if (interaction.isButton()) {
@@ -945,19 +1168,40 @@ client.on("interactionCreate", async interaction => {
 
       if (id === "keydrop_claim") {
         const drop = activeKeyDrops.get(interaction.message?.id);
-        if (!drop) return interaction.reply({ content: `${EMOJI.cross} ### This key drop is over or not found.`, ephemeral: true });
-        if (!drop.live || Date.now() < drop.endsAt) return interaction.reply({ content: `${EMOJI.hourglass} ### The key drop has not started yet!`, ephemeral: true });
-        if (drop.claimed.has(interaction.user.id)) return interaction.reply({ content: `${EMOJI.cross} ### You already claimed a key in this drop.`, ephemeral: true });
+        if (!drop)
+          return interaction.reply({
+            content: `${EMOJI.cross} ### This key drop is over or not found.`,
+            ephemeral: true,
+          });
+        if (!drop.live || Date.now() < drop.endsAt)
+          return interaction.reply({
+            content: `${EMOJI.hourglass} ### The key drop has not started yet!`,
+            ephemeral: true,
+          });
+        if (drop.claimed.has(interaction.user.id))
+          return interaction.reply({
+            content: `${EMOJI.cross} ### You already claimed a key in this drop.`,
+            ephemeral: true,
+          });
 
         const availableKey = drop.keys.find(k => !k.__claimed);
-        if (!availableKey) return interaction.reply({ content: `${EMOJI.cross} ### The key is already taken`, ephemeral: true });
+        if (!availableKey)
+          return interaction.reply({
+            content: `${EMOJI.cross} ### The key is already taken`,
+            ephemeral: true,
+          });
 
         availableKey.__claimed = true;
         drop.claimed.add(interaction.user.id);
 
         try {
           if (typeof api.associateKey === "function") {
-            await api.associateKey(availableKey.key, interaction.user.id, drop.scriptName, drop.duration);
+            await api.associateKey(
+              availableKey.key,
+              interaction.user.id,
+              drop.scriptName,
+              drop.duration
+            );
           } else if (typeof api.request === "function") {
             await api.request("/api/keys/associate", "POST", {
               key: availableKey.key,
@@ -971,15 +1215,17 @@ client.on("interactionCreate", async interaction => {
         }
 
         return interaction.reply({
-          embeds: [makeEmbed(
-            `${EMOJI.candy} Key Claimed!`,
-            `Here is your key:\n\n\`${availableKey.key}\`\n\n` +
-            `${EMOJI.settings} Script: **${drop.scriptName}**\n` +
-            `${EMOJI.hourglass} Duration: **${drop.duration}**\n\n` +
-            `This key is now linked to your Discord account.\n` +
-            `Go to the panel of this script and click **Redeem Key**.`,
-            0x22C55E
-          )],
+          embeds: [
+            makeEmbed(
+              `${EMOJI.candy} Key Claimed!`,
+              `Here is your key:\n\n\`${availableKey.key}\`\n\n` +
+                `${EMOJI.settings} Script: **${drop.scriptName}**\n` +
+                `${EMOJI.hourglass} Duration: **${drop.duration}**\n\n` +
+                `This key is now linked to your Discord account.\n` +
+                `Go to the panel of this script and click **Redeem Key**.`,
+              0x22C55E
+            ),
+          ],
           ephemeral: true,
         });
       }
@@ -989,24 +1235,44 @@ client.on("interactionCreate", async interaction => {
 
       if (id === "close_ticket") {
         const channel = interaction.channel;
-        if (!isTicketChannel(channel)) return interaction.reply({ content: `${EMOJI.cross} ### This is not a SANTA BOT ticket.`, ephemeral: true });
+        if (!isTicketChannel(channel))
+          return interaction.reply({
+            content: `${EMOJI.cross} ### This is not a SANTA BOT ticket.`,
+            ephemeral: true,
+          });
         const ownerId = ticketOwnerId(channel);
         const isOwner = interaction.user.id === ownerId;
         if (!isOwner && !isManager(interaction.member)) {
-          return interaction.reply({ content: `${EMOJI.cross} ### Only the ticket creator or a server administrator can close this ticket.`, ephemeral: true });
+          return interaction.reply({
+            content: `${EMOJI.cross} ### Only the ticket creator or a server administrator can close this ticket.`,
+            ephemeral: true,
+          });
         }
-        await interaction.reply({ content: `${EMOJI.downArrow} This ticket will be closed.`, ephemeral: true });
+        await interaction.reply({
+          content: `${EMOJI.downArrow} This ticket will be closed.`,
+          ephemeral: true,
+        });
         await channel.delete("SANTA BOT ticket closed.");
         return;
       }
 
       if (id.startsWith("confirm_delete_")) {
-        if (!isManager(interaction.member)) return interaction.reply({ content: `${EMOJI.cross} ### Administrator permission required.`, ephemeral: true });
+        if (!isManager(interaction.member))
+          return interaction.reply({
+            content: `${EMOJI.cross} ### Administrator permission required.`,
+            ephemeral: true,
+          });
         await interaction.deferUpdate();
         const userId = id.replace("confirm_delete_", "");
         await api.deleteUserKey(userId, "Revoked by a SANTA BOT administrator.");
         return interaction.editReply({
-          embeds: [makeEmbed(`${EMOJI.certified} Key deleted`, `Key belonging to <@${userId}> deleted.`, 0xDC2626)],
+          embeds: [
+            makeEmbed(
+              `${EMOJI.certified} Key deleted`,
+              `Key belonging to <@${userId}> deleted.`,
+              0xDC2626
+            ),
+          ],
           components: [],
         });
       }
@@ -1019,12 +1285,22 @@ client.on("interactionCreate", async interaction => {
       }
 
       if (id.startsWith("confirm_script_delete:")) {
-        if (!isManager(interaction.member)) return interaction.reply({ content: `${EMOJI.cross} ### Administrator permission required.`, ephemeral: true });
+        if (!isManager(interaction.member))
+          return interaction.reply({
+            content: `${EMOJI.cross} ### Administrator permission required.`,
+            ephemeral: true,
+          });
         await interaction.deferUpdate();
         const name = decodeURIComponent(id.split(":")[1]);
         await api.deleteScript(name);
         return interaction.editReply({
-          embeds: [makeEmbed(`${EMOJI.certified} Script deleted`, `**${name}** was deleted successfully.`, 0xDC2626)],
+          embeds: [
+            makeEmbed(
+              `${EMOJI.certified} Script deleted`,
+              `**${name}** was deleted successfully.`,
+              0xDC2626
+            ),
+          ],
           components: [],
         });
       }
@@ -1052,10 +1328,12 @@ client.on("interactionCreate", async interaction => {
         await interaction.deferReply({ ephemeral: true });
         const info = await api.getMyInfo(interaction.user.id);
         return interaction.editReply({
-          embeds: [makeEmbed(
-            `${EMOJI.myInfo} My Information`,
-            `Account: <@${interaction.user.id}>\n${EMOJI.settings} Status: ${info.status || "Unknown"}`
-          )],
+          embeds: [
+            makeEmbed(
+              `${EMOJI.myInfo} My Information`,
+              `Account: <@${interaction.user.id}>\n${EMOJI.settings} Status: ${info.status || "Unknown"}`
+            ),
+          ],
         });
       }
 
@@ -1075,17 +1353,14 @@ client.on("interactionCreate", async interaction => {
         console.error("Redeem API error (ignored, local accept):", err.message);
       }
 
-      // ============ GESTION DU RÔLE BUYER ============
       if (interaction.guild) {
         const member = await interaction.guild.members.fetch(interaction.user.id).catch(() => null);
 
         if (member) {
-          // Rôle spécifique au script du panel
           if (panelScript && buyerRoles[panelScript]) {
             await giveBuyerRole(member, panelScript);
           }
 
-          // Rôle buyer global si configuré dans .env
           if (BUYER_ROLE_ID) {
             const globalRole = interaction.guild.roles.cache.get(BUYER_ROLE_ID);
             if (globalRole) await member.roles.add(globalRole).catch(() => {});
@@ -1098,9 +1373,9 @@ client.on("interactionCreate", async interaction => {
           makeEmbed(
             `${EMOJI.certified} Script key redeemed successfully`,
             `### Script key redeemed successfully ${EMOJI.certified}\n\n` +
-            `${EMOJI.settings} Script: **${panelScript || "Unknown"}**\n` +
-            `${EMOJI.redeemKey} Key: \`${key}\`\n\n` +
-            `You can now click **Get Script** to get your private raw link.`,
+              `${EMOJI.settings} Script: **${panelScript || "Unknown"}**\n` +
+              `${EMOJI.redeemKey} Key: \`${key}\`\n\n` +
+              `You can now click **Get Script** to get your private raw link.`,
             0x22C55E
           ),
         ],
@@ -1115,7 +1390,11 @@ client.on("interactionCreate", async interaction => {
 
     if (interaction.isRepliable()) {
       if (interaction.deferred || interaction.replied) {
-        await interaction.editReply({ content: message, embeds: [], components: [] }).catch(console.error);
+        await interaction.editReply({
+          content: message,
+          embeds: [],
+          components: [],
+        }).catch(console.error);
       } else {
         await interaction.reply({ content: message, ephemeral: true }).catch(console.error);
       }
