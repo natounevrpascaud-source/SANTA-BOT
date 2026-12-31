@@ -355,33 +355,41 @@ async function registerCommands() {
 async function startKeyDrop(interaction, count, delay) {
   await interaction.deferReply({ ephemeral: true });
 
+  function generateLocalKey() {
+    return (
+      "SANTA-" +
+      crypto.randomBytes(4).toString("hex").toUpperCase() +
+      "-" +
+      crypto.randomBytes(4).toString("hex").toUpperCase() +
+      "-" +
+      crypto.randomBytes(4).toString("hex").toUpperCase()
+    );
+  }
+
   let keys = [];
+
+  // Try API first, but NEVER block if it fails
   try {
     if (typeof api.createKeyDrop === "function") {
       const result = await api.createKeyDrop(count);
-      keys = result.keys || [];
+      if (result && Array.isArray(result.keys) && result.keys.length > 0) {
+        keys = result.keys;
+      }
     } else if (typeof api.generateDropKeys === "function") {
       const result = await api.generateDropKeys(count);
-      keys = result.keys || [];
-    } else {
-      for (let i = 0; i < count; i++) {
-        keys.push({
-          key:
-            "SANTA-" +
-            crypto.randomBytes(4).toString("hex").toUpperCase() +
-            "-" +
-            crypto.randomBytes(4).toString("hex").toUpperCase() +
-            "-" +
-            crypto.randomBytes(4).toString("hex").toUpperCase(),
-          __claimed: false,
-        });
+      if (result && Array.isArray(result.keys) && result.keys.length > 0) {
+        keys = result.keys;
       }
     }
   } catch (err) {
-    console.error("Keydrop generation error:", err);
-    return interaction.editReply({
-      content: "❌ Unable to generate keys for the drop.",
-    });
+    console.error("Keydrop API error (falling back to local keys):", err.message);
+  }
+
+  // Fallback local if API gave nothing
+  if (!keys.length) {
+    for (let i = 0; i < count; i++) {
+      keys.push({ key: generateLocalKey(), __claimed: false });
+    }
   }
 
   if (!keys.length) {
