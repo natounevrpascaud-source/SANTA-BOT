@@ -441,7 +441,7 @@ async function handleResetHwid(interaction) {
   }
 }
 
-// ============ GET SCRIPT ============
+// ============ GET SCRIPT (loader construit côté bot) ============
 async function handleGetScript(interaction) {
   await interaction.deferReply({ ephemeral: true });
 
@@ -449,6 +449,7 @@ async function handleGetScript(interaction) {
     const userId = interaction.user.id;
     const info = await api.getMyInfo(userId);
 
+    // Si l'API indique frozen -> panneau bleu ciel
     if (info?.frozen) {
       return interaction.editReply({
         embeds: [new EmbedBuilder()
@@ -500,11 +501,53 @@ async function handleGetScript(interaction) {
       rawUrl = `${base.replace(/\/$/, "")}/${token}`;
     }
 
-    const codeBlock = `loadstring(game:HttpGet("${rawUrl}"))()`;
+    // ============ CONSTRUCTION DU LOADER PERSONNALISÉ ============
+    // Le bot crée un script qui vérifie la clé au moment de l'exécution.
+    // - Si OK -> charge le raw privé
+    // - Si INVALID/EXPIRED -> remplace toute la source par Kick("key invalid or expired")
+    // - Si FROZEN -> remplace toute la source par Kick("keyshare detected key freezed")
+    // Chaque utilisateur a son propre loader -> un kick n'affecte que lui.
+
+    const apiBase = (API_BASE_URL || "https://santa-bot-website.onrender.com").replace(/\/$/, "");
+    const verifyUrl = `${apiBase}/api/keys/verify-device`;
+
+    let codeBlock;
+    if (whitelisted && !key) {
+      // Whitelist : pas de vérif HWID, juste loadstring direct
+      codeBlock = `loadstring(game:HttpGet("${rawUrl}"))()`;
+    } else {
+      // Mode key : vérification au moment de l'exécution
+      // ⚠️ Tout tient sur quelques lignes et ne bloque que CET utilisateur.
+      codeBlock =
+`local k="${key}"
+local d="${userId}"
+local u="${verifyUrl}"
+local r="${rawUrl}"
+local H=tostring(game:GetService("RbxAnalyticsService"):GetClientId())
+local S=game:GetService("HttpService")
+local ok,res=pcall(function()
+  return S:PostAsync(u,S:JSONEncode({key=k,discordId=d,hwid=H}),Enum.HttpContentType.ApplicationJson)
+end)
+local t=tostring(res or "")
+if ok and string.find(t,"FROZEN",1,true) then
+  game:GetService("Players").LocalPlayer:Kick("keyshare detected key freezed")
+  return
+end
+if not ok or not string.find(t,"OK",1,true) then
+  game:GetService("Players").LocalPlayer:Kick("key invalid or expired")
+  return
+end
+loadstring(game:HttpGet(r))()`;
+    }
+
     mobileViewCache.set(`${userId}:${scriptName}`, codeBlock);
 
     const row = new ActionRowBuilder().addComponents(
-      new ButtonBuilder().setCustomId(`mobile_view:${scriptName}`).setLabel("Mobile View").setEmoji("📱").setStyle(ButtonStyle.Secondary)
+      new ButtonBuilder()
+        .setCustomId(`mobile_view:${scriptName}`)
+        .setLabel("Mobile View")
+        .setEmoji("📱")
+        .setStyle(ButtonStyle.Secondary)
     );
 
     return interaction.editReply({
