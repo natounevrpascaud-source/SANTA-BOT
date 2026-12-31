@@ -88,7 +88,7 @@ function formatShortcodes(text) {
   return out;
 }
 
-// ============ RÔLES BUYER PAR SCRIPT ============
+// ============ RÔLES BUYER ============
 const BUYER_ROLES_FILE = path.join(__dirname, "buyer_roles.json");
 
 function loadBuyerRoles() {
@@ -680,7 +680,6 @@ client.on("interactionCreate", async interaction => {
         return interaction.editReply({ content: `${EMOJI.certified} Key operation completed: ${command}.` });
       }
 
-      // ============ WHITELIST / BLACKLIST (CORRIGÉ) ============
       if (["blacklist", "unblacklist", "whitelist", "unwhitelist"].includes(command)) {
         if (!isManager(interaction.member)) return interaction.reply({ content: `${EMOJI.cross} Administrator permission required.`, ephemeral: true });
         await interaction.deferReply({ ephemeral: true });
@@ -690,13 +689,11 @@ client.on("interactionCreate", async interaction => {
         const reason = interaction.options.getString("reason") || "No reason provided.";
 
         try {
-          // 1) Appelle l'API
           if (command === "blacklist") await api.blacklist(user.id, script, reason);
           if (command === "unblacklist") await api.unblacklist(user.id, script);
           if (command === "whitelist") await api.whitelist(user.id, script, reason);
           if (command === "unwhitelist") await api.unwhitelist(user.id, script);
 
-          // 2) Gère le rôle buyer
           const member = await interaction.guild.members.fetch(user.id).catch(() => null);
           let roleMessage = "";
           if (member) {
