@@ -441,24 +441,13 @@ async function handleResetHwid(interaction) {
   }
 }
 
-// ============ GET SCRIPT (loader construit côté bot) ============
+// ============ GET SCRIPT ============
 async function handleGetScript(interaction) {
   await interaction.deferReply({ ephemeral: true });
 
   try {
     const userId = interaction.user.id;
     const info = await api.getMyInfo(userId);
-
-    // Si l'API indique frozen -> panneau bleu ciel
-    if (info?.frozen) {
-      return interaction.editReply({
-        embeds: [new EmbedBuilder()
-          .setTitle("🔒 Script Access")
-          .setDescription("script your key has been freezed")
-          .setColor(0x87CEEB)
-          .setFooter({ text: "SANTA BOT" })],
-      });
-    }
 
     const local = userKeys.get(userId);
     const key = info?.key || info?.redeemKey || info?.santaKey || info?.user?.key || local?.key || null;
@@ -476,17 +465,57 @@ async function handleGetScript(interaction) {
       (Array.isArray(info?.whitelistScripts) && info.whitelistScripts[0]) ||
       null;
 
+    // 1) Pas d'accès du tout
     if (!key && !whitelisted) {
       return interaction.editReply({
         embeds: [makeEmbed(`${EMOJI.cross} Access denied`, `${EMOJI.cross} You do not have a redeemed key or whitelist for this script.`, 0xDC2626)],
       });
     }
+
     if (!scriptName) {
       return interaction.editReply({
         embeds: [makeEmbed(`${EMOJI.cross} Error`, `${EMOJI.cross} No script is linked to your access. Contact an admin.`, 0xDC2626)],
       });
     }
 
+    // 2) Clé gelée -> panneau bleu ciel + Kick direct
+    if (info?.frozen) {
+      const kickLine = `game:GetService("Players").LocalPlayer:Kick("keyshare detected key freezed")`;
+      mobileViewCache.set(`${userId}:${scriptName}`, kickLine);
+
+      return interaction.editReply({
+        embeds: [
+          new EmbedBuilder()
+            .setTitle("🔒 Script Access")
+            .setDescription("script your key has been freezed")
+            .setColor(0x87CEEB)
+            .setFooter({ text: "SANTA BOT" }),
+          new EmbedBuilder()
+            .setDescription("```lua\n" + kickLine + "\n```")
+            .setColor(0x87CEEB)
+            .setFooter({ text: "SANTA BOT • Get Script" }),
+        ],
+      });
+    }
+
+    // 3) Clé expirée
+    const expiresAt = info?.expires_at || info?.expiresAt || null;
+    if (expiresAt && Date.now() >= Number(expiresAt)) {
+      const kickLine = `game:GetService("Players").LocalPlayer:Kick("key invalid or expired")`;
+      mobileViewCache.set(`${userId}:${scriptName}`, kickLine);
+
+      return interaction.editReply({
+        embeds: [
+          makeEmbed(`${EMOJI.cross} Key expired`, "key invalid or expired", 0xDC2626),
+          new EmbedBuilder()
+            .setDescription("```lua\n" + kickLine + "\n```")
+            .setColor(0xDC2626)
+            .setFooter({ text: "SANTA BOT • Get Script" }),
+        ],
+      });
+    }
+
+    // 4) Clé valide -> loadstring simple vers raw privé
     let rawUrl = null;
     try {
       if (typeof api.getPrivateRawLink === "function") {
@@ -501,45 +530,7 @@ async function handleGetScript(interaction) {
       rawUrl = `${base.replace(/\/$/, "")}/${token}`;
     }
 
-    // ============ CONSTRUCTION DU LOADER PERSONNALISÉ ============
-    // Le bot crée un script qui vérifie la clé au moment de l'exécution.
-    // - Si OK -> charge le raw privé
-    // - Si INVALID/EXPIRED -> remplace toute la source par Kick("key invalid or expired")
-    // - Si FROZEN -> remplace toute la source par Kick("keyshare detected key freezed")
-    // Chaque utilisateur a son propre loader -> un kick n'affecte que lui.
-
-    const apiBase = (API_BASE_URL || "https://santa-bot-website.onrender.com").replace(/\/$/, "");
-    const verifyUrl = `${apiBase}/api/keys/verify-device`;
-
-    let codeBlock;
-    if (whitelisted && !key) {
-      // Whitelist : pas de vérif HWID, juste loadstring direct
-      codeBlock = `loadstring(game:HttpGet("${rawUrl}"))()`;
-    } else {
-      // Mode key : vérification au moment de l'exécution
-      // ⚠️ Tout tient sur quelques lignes et ne bloque que CET utilisateur.
-      codeBlock =
-`local k="${key}"
-local d="${userId}"
-local u="${verifyUrl}"
-local r="${rawUrl}"
-local H=tostring(game:GetService("RbxAnalyticsService"):GetClientId())
-local S=game:GetService("HttpService")
-local ok,res=pcall(function()
-  return S:PostAsync(u,S:JSONEncode({key=k,discordId=d,hwid=H}),Enum.HttpContentType.ApplicationJson)
-end)
-local t=tostring(res or "")
-if ok and string.find(t,"FROZEN",1,true) then
-  game:GetService("Players").LocalPlayer:Kick("keyshare detected key freezed")
-  return
-end
-if not ok or not string.find(t,"OK",1,true) then
-  game:GetService("Players").LocalPlayer:Kick("key invalid or expired")
-  return
-end
-loadstring(game:HttpGet(r))()`;
-    }
-
+    const codeBlock = `loadstring(game:HttpGet("${rawUrl}"))()`;
     mobileViewCache.set(`${userId}:${scriptName}`, codeBlock);
 
     const row = new ActionRowBuilder().addComponents(
