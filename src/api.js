@@ -34,8 +34,13 @@ async function sendLog(title, description, fields = []) {
 }
 
 async function request(route, method = "POST", body = {}) {
-  if (!API_BASE_URL) throw new Error("SANTA_API_NOT_CONFIGURED");
-  if (!API_SECRET) throw new Error("SANTA_API_SECRET_MISSING");
+  if (!API_BASE_URL) {
+    throw new Error("SANTA_API_NOT_CONFIGURED");
+  }
+
+  if (!API_SECRET) {
+    throw new Error("SANTA_API_SECRET_MISSING");
+  }
 
   const response = await fetch(
     `${API_BASE_URL.replace(/\/$/, "")}${route}`,
@@ -58,7 +63,13 @@ async function request(route, method = "POST", body = {}) {
   return data;
 }
 
-async function loggedRequest(route, body, title, description, fields = []) {
+async function loggedRequest(
+  route,
+  body,
+  title,
+  description,
+  fields = []
+) {
   const result = await request(route, "POST", body);
   await sendLog(title, description, fields);
   return result;
@@ -93,12 +104,16 @@ module.exports = {
     );
   },
 
-  freezeKey(key) {
+  freezeKey(key, reason = "MANUAL") {
     return loggedRequest(
       "/api/keys/freeze",
-      { key },
+      { key, reason },
       "❄️ Key Frozen",
-      "An access key has been frozen."
+      "An access key has been frozen.",
+      [
+        { name: "Key", value: String(key) },
+        { name: "Reason", value: String(reason) }
+      ]
     );
   },
 
@@ -109,6 +124,34 @@ module.exports = {
       "🔥 Key Unfrozen",
       "An access key has been unfrozen."
     );
+  },
+
+  resetHwid(key) {
+    return loggedRequest(
+      "/api/keys/reset-hwid",
+      { key },
+      "🔄 HWID Reset Requested",
+      "An HWID reset has been requested.",
+      [{ name: "Key", value: String(key) }]
+    );
+  },
+
+  approveHwidReset(key) {
+    return loggedRequest(
+      "/api/keys/approve-hwid-reset",
+      { key },
+      "✅ HWID Reset Approved",
+      "An administrator approved an HWID reset.",
+      [{ name: "Key", value: String(key) }]
+    );
+  },
+
+  verifyDevice(key, discordId, hwid) {
+    return request("/api/keys/verify-device", "POST", {
+      key,
+      discordId,
+      hwid
+    });
   },
 
   blacklist(discordId, reason) {
@@ -198,14 +241,14 @@ module.exports = {
   getScript(discordId, scriptName) {
     return request("/api/scripts/access", "POST", {
       discordId,
-      scriptName,
+      scriptName
     });
   },
 
   nextTicketNumber(type, discordId) {
     return request("/api/tickets/next-number", "POST", {
       type,
-      discordId,
+      discordId
     });
-  },
+  }
 };
