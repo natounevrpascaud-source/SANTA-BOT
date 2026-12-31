@@ -42,11 +42,11 @@ const client = new Client({
 const activeTicketCreations = new Set();
 const pendingPanels = new Map();
 
-// Cooldown HWID : 24h par utilisateur
+// HWID cooldown: 24h per user
 const HWID_COOLDOWN_MS = 24 * 60 * 60 * 1000;
 const hwidCooldowns = new Map();
 
-// Stockage des keydrops actifs
+// Active keydrops
 const activeKeyDrops = new Map();
 
 function isManager(member) {
@@ -324,7 +324,7 @@ const commands = [
     )
     .addIntegerOption(o =>
       o.setName("delay").setDescription("Countdown seconds")
-        .setMinValue(1).setMaxValue(840).setRequired(true)
+        .setMinValue(5).setMaxValue(840).setRequired(true)
     ),
 ];
 
@@ -351,7 +351,7 @@ async function registerCommands() {
   console.log("SANTA BOT commands registered.");
 }
 
-// ============ KEYDROP ============
+// ============ KEYDROP (real countdown to 0) ============
 async function startKeyDrop(interaction, count, delay) {
   await interaction.deferReply({ ephemeral: true });
 
@@ -388,24 +388,34 @@ async function startKeyDrop(interaction, count, delay) {
     return interaction.editReply({ content: "❌ No keys were generated." });
   }
 
-  // Normalize les clés en objets
   keys = keys.map(k =>
     typeof k === "string" ? { key: k, __claimed: false } : { ...k, __claimed: false }
   );
 
   const endsAt = Date.now() + delay * 1000;
 
-  const embed = new EmbedBuilder()
-    .setTitle("🎉 SANTA KEY DROP 🎉")
-    .setDescription(
-      `**${keys.length}** key(s) will be dropped!\n\n` +
-      `⏳ Countdown: **${delay}s**\n` +
-      `👆 Click the button below to claim a key when the drop starts!`
-    )
-    .setColor(0x7C3AED)
-    .setFooter({ text: "SANTA BOT • Key Drop" });
+  const buildEmbed = (remaining, live) => {
+    const embed = new EmbedBuilder()
+      .setTitle(live ? "🎉 SANTA KEY DROP — LIVE 🎉" : "🎉 SANTA KEY DROP 🎉")
+      .setColor(live ? 0x22C55E : 0x7C3AED)
+      .setFooter({ text: "SANTA BOT • Key Drop" });
 
-  const row = new ActionRowBuilder().addComponents(
+    if (live) {
+      embed.setDescription(
+        `**${keys.length}** key(s) available!\n\n` +
+        `🔥 **DROP IS LIVE!** Click the button below to claim your key!`
+      );
+    } else {
+      embed.setDescription(
+        `**${keys.length}** key(s) will be dropped!\n\n` +
+        `⏳ Countdown: **${remaining}s**\n` +
+        `👆 Click the button below to claim a key when the drop starts!`
+      );
+    }
+    return embed;
+  };
+
+  const disabledRow = new ActionRowBuilder().addComponents(
     new ButtonBuilder()
       .setCustomId("keydrop_claim")
       .setLabel("Claim Key")
@@ -415,8 +425,8 @@ async function startKeyDrop(interaction, count, delay) {
   );
 
   const message = await interaction.channel.send({
-    embeds: [embed],
-    components: [row],
+    embeds: [buildEmbed(delay, false)],
+    components: [disabledRow],
   });
 
   activeKeyDrops.set(message.id, {
@@ -425,6 +435,7 @@ async function startKeyDrop(interaction, count, delay) {
     keys,
     claimed: new Set(),
     endsAt,
+    live: false,
     startedAt: Date.now(),
   });
 
@@ -432,10 +443,29 @@ async function startKeyDrop(interaction, count, delay) {
     content: `✅ Key drop started with **${keys.length}** key(s) in ${delay}s.`,
   });
 
-  setTimeout(async () => {
+  let remaining = delay;
+
+  const interval = setInterval(async () => {
     try {
+      remaining--;
+
       const drop = activeKeyDrops.get(message.id);
-      if (!drop) return;
+      if (!drop) {
+        clearInterval(interval);
+        return;
+      }
+
+      if (remaining > 0) {
+        await message.edit({
+          embeds: [buildEmbed(remaining, false)],
+          components: [disabledRow],
+        });
+        return;
+      }
+
+      // Reached 0 -> LIVE
+      clearInterval(interval);
+      drop.live = true;
 
       const enabledRow = new ActionRowBuilder().addComponents(
         new ButtonBuilder()
@@ -446,20 +476,12 @@ async function startKeyDrop(interaction, count, delay) {
           .setDisabled(false)
       );
 
-      const updatedEmbed = new EmbedBuilder()
-        .setTitle("🎉 SANTA KEY DROP 🎉")
-        .setDescription(
-          `**${drop.keys.length}** key(s) available!\n\n` +
-          `🔥 **DROP IS LIVE!** Click the button below to claim your key!`
-        )
-        .setColor(0x22C55E)
-        .setFooter({ text: "SANTA BOT • Key Drop" });
-
       await message.edit({
-        embeds: [updatedEmbed],
+        embeds: [buildEmbed(0, true)],
         components: [enabledRow],
       });
 
+      // Auto-close after 5 minutes
       setTimeout(async () => {
         try {
           const d = activeKeyDrops.get(message.id);
@@ -494,9 +516,10 @@ async function startKeyDrop(interaction, count, delay) {
         }
       }, 5 * 60 * 1000);
     } catch (e) {
-      console.error("Keydrop enable error:", e);
+      console.error("Keydrop interval error:", e);
+      clearInterval(interval);
     }
-  }, delay * 1000);
+  }, 1000);
 }
 
 // ============ RESET HWID ============
@@ -515,9 +538,9 @@ async function handleResetHwid(interaction) {
       return interaction.reply({
         embeds: [
           makeEmbed(
-            "⏳ Cooldown actif",
-            `Tu as déjà utilisé ton reset HWID récemment.\n\n` +
-            `Réessaie dans **${hours}h ${minutes}m ${seconds}s**.`,
+            "⏳ Cooldown active",
+            `You already used your HWID reset recently.\n\n` +
+            `Try again in **${hours}h ${minutes}m ${seconds}s**.`,
             0xDC2626
           ),
         ],
@@ -542,11 +565,11 @@ async function handleResetHwid(interaction) {
     return interaction.editReply({
       embeds: [
         makeEmbed(
-          "✅ Reset HWID effectué",
-          "Ton appareil a été réinitialisé avec succès.\n\n" +
-          "Les autosaves de ton téléphone ont été supprimées.\n" +
-          "Tu peux te reconnecter avec un nouvel appareil.\n\n" +
-          "⚠️ Prochain reset disponible dans **24h**.",
+          "✅ HWID Reset Complete",
+          "Your device has been reset successfully.\n\n" +
+          "The phone autosaves were deleted.\n" +
+          "You can now reconnect with a new device.\n\n" +
+          "⚠️ Next reset available in **24h**.",
           0x22C55E
         ),
       ],
@@ -554,37 +577,48 @@ async function handleResetHwid(interaction) {
   } catch (error) {
     console.error("Reset HWID error:", error);
 
-    let msg = "❌ Impossible de reset ton HWID. Réessaie plus tard.";
+    let msg = "❌ Unable to reset your HWID. Try again later.";
     if (error.message === "RESET_HWID_NOT_CONFIGURED") {
-      msg = "❌ La fonction de reset HWID n'est pas encore configurée sur le site.";
+      msg = "❌ The HWID reset endpoint is not configured on the website.";
+    } else if (error.message?.startsWith("API_ERROR_")) {
+      msg = `❌ Website error (${error.message}). Try again later.`;
     }
 
     return interaction.editReply({
-      embeds: [makeEmbed("Erreur", msg, 0xDC2626)],
+      embeds: [makeEmbed("Error", msg, 0xDC2626)],
     });
   }
 }
 
-// ============ GET SCRIPT (source avec lien raw privé) ============
+// ============ GET SCRIPT ============
 async function handleGetScript(interaction) {
   await interaction.deferReply({ ephemeral: true });
 
   try {
     const userId = interaction.user.id;
-
-    // Récupère les infos utilisateur (key + whitelist + script lié)
     const info = await api.getMyInfo(userId);
 
-    const hasKey = Boolean(info?.key);
-    const hasWhitelist = Boolean(info?.whitelisted);
-    const scriptName = info?.script || info?.scriptName || null;
+    // Support multiple possible API shapes
+    const key = info?.key || info?.redeemKey || info?.santaKey || null;
+    const whitelisted = Boolean(
+      info?.whitelisted ||
+      info?.whitelist ||
+      (Array.isArray(info?.scripts) && info.scripts.length > 0) ||
+      (Array.isArray(info?.whitelistScripts) && info.whitelistScripts.length > 0)
+    );
+    const scriptName =
+      info?.script ||
+      info?.scriptName ||
+      (Array.isArray(info?.scripts) && info.scripts[0]) ||
+      (Array.isArray(info?.whitelistScripts) && info.whitelistScripts[0]) ||
+      null;
 
-    if (!hasKey && !hasWhitelist) {
+    if (!key && !whitelisted) {
       return interaction.editReply({
         embeds: [
           makeEmbed(
             "Access denied",
-            "❌ Tu n'as aucune key redeem ni whitelist pour ce script.",
+            "❌ You don't have a redeemed key or whitelist for this script.",
             0xDC2626
           ),
         ],
@@ -595,26 +629,28 @@ async function handleGetScript(interaction) {
       return interaction.editReply({
         embeds: [
           makeEmbed(
-            "Erreur",
-            "❌ Aucun script n'est associé à ton accès. Contacte un admin.",
+            "Error",
+            "❌ No script is linked to your access. Contact an admin.",
             0xDC2626
           ),
         ],
       });
     }
 
-    // Génère un lien raw privé UNIQUE par personne + script
-    // L'API doit retourner un token/URL raw privé
     let rawUrl = null;
+    try {
+      if (typeof api.getPrivateRawLink === "function") {
+        const res = await api.getPrivateRawLink(userId, scriptName);
+        rawUrl = res?.url || res?.rawUrl || null;
+      } else if (typeof api.createPrivateRaw === "function") {
+        const res = await api.createPrivateRaw(userId, scriptName);
+        rawUrl = res?.url || res?.rawUrl || null;
+      }
+    } catch (e) {
+      console.error("Raw link API error:", e);
+    }
 
-    if (typeof api.getPrivateRawLink === "function") {
-      const res = await api.getPrivateRawLink(userId, scriptName);
-      rawUrl = res?.url || res?.rawUrl || null;
-    } else if (typeof api.createPrivateRaw === "function") {
-      const res = await api.createPrivateRaw(userId, scriptName);
-      rawUrl = res?.url || res?.rawUrl || null;
-    } else {
-      // Fallback : construit l'URL depuis RAW_BASE_URL
+    if (!rawUrl) {
       const base = RAW_BASE_URL || "https://santa.example.com/raw";
       const token = crypto
         .createHash("sha256")
@@ -624,12 +660,7 @@ async function handleGetScript(interaction) {
       rawUrl = `${base}/${encodeURIComponent(scriptName)}/${token}`;
     }
 
-    if (!rawUrl) {
-      throw new Error("RAW_LINK_GENERATION_FAILED");
-    }
-
-    // Label de la key : la key redeem sinon "WHITELIST"
-    const keyLabel = hasKey ? info.key : "WHITELIST";
+    const keyLabel = key || "WHITELIST";
 
     const codeBlock =
       `-- key=${keyLabel}\n` +
@@ -640,9 +671,9 @@ async function handleGetScript(interaction) {
         new EmbedBuilder()
           .setTitle(`📜 Script: ${scriptName}`)
           .setDescription(
-            "Copie le code ci-dessous et exécute-le dans ton executor :\n\n" +
+            "Copy the code below and run it in your executor:\n\n" +
             "```lua\n" + codeBlock + "\n```\n\n" +
-            "⚠️ **Ce lien raw est privé et unique à ton compte.** Ne le partage pas."
+            "⚠️ **This raw link is private and unique to your account.** Do not share it."
           )
           .setColor(0x7C3AED)
           .setFooter({ text: "SANTA BOT • Get Script" }),
@@ -651,13 +682,13 @@ async function handleGetScript(interaction) {
   } catch (error) {
     console.error("Get script error:", error);
 
-    let msg = "❌ Impossible de récupérer le script. Réessaie plus tard.";
+    let msg = "❌ Unable to fetch the script. Try again later.";
     if (error.message === "RAW_LINK_GENERATION_FAILED") {
-      msg = "❌ Impossible de générer le lien raw privé.";
+      msg = "❌ Unable to generate the private raw link.";
     }
 
     return interaction.editReply({
-      embeds: [makeEmbed("Erreur", msg, 0xDC2626)],
+      embeds: [makeEmbed("Error", msg, 0xDC2626)],
     });
   }
 }
@@ -883,7 +914,6 @@ client.on("interactionCreate", async interaction => {
         });
       }
 
-      // ✅ Whitelist / Blacklist par script
       if (["blacklist", "unblacklist", "whitelist", "unwhitelist"].includes(command)) {
         if (!isManager(interaction.member)) {
           return interaction.reply({
@@ -905,12 +935,12 @@ client.on("interactionCreate", async interaction => {
           if (command === "unwhitelist") await api.unwhitelist(user.id, script);
 
           return interaction.editReply({
-            content: `✅ \`${command}\` appliqué à ${user.tag} pour le script **${script}**.`,
+            content: `✅ \`${command}\` applied to ${user.tag} for script **${script}**.`,
           });
         } catch (err) {
           console.error(`${command} error:`, err);
           return interaction.editReply({
-            content: `❌ Erreur lors de l'opération \`${command}\` : ${err.message}`,
+            content: `❌ Error during \`${command}\`: ${err.message}`,
           });
         }
       }
@@ -983,7 +1013,7 @@ client.on("interactionCreate", async interaction => {
 
       await interaction.deferUpdate();
 
-      // ✅ Panel SANS affichage du script sélectionné
+      // Panel WITHOUT the selected script displayed
       const embed = makeEmbed(pending.title, pending.description);
 
       const row = new ActionRowBuilder().addComponents(
@@ -1025,7 +1055,7 @@ client.on("interactionCreate", async interaction => {
       });
     }
 
-    // ============ BOUTONS ============
+    // ============ BUTTONS ============
     if (interaction.isButton()) {
       const id = interaction.customId;
 
@@ -1034,21 +1064,21 @@ client.on("interactionCreate", async interaction => {
 
         if (!drop) {
           return interaction.reply({
-            content: "❌ Ce key drop est terminé ou introuvable.",
+            content: "❌ This key drop is over or not found.",
             ephemeral: true,
           });
         }
 
-        if (Date.now() < drop.endsAt) {
+        if (!drop.live || Date.now() < drop.endsAt) {
           return interaction.reply({
-            content: "⏳ Le key drop n'a pas encore commencé !",
+            content: "⏳ The key drop hasn't started yet!",
             ephemeral: true,
           });
         }
 
         if (drop.claimed.has(interaction.user.id)) {
           return interaction.reply({
-            content: "❌ Tu as déjà réclamé une clé dans ce drop.",
+            content: "❌ You already claimed a key in this drop.",
             ephemeral: true,
           });
         }
@@ -1056,7 +1086,7 @@ client.on("interactionCreate", async interaction => {
         const availableKey = drop.keys.find(k => !k.__claimed);
         if (!availableKey) {
           return interaction.reply({
-            content: "❌ Toutes les clés ont déjà été réclamées !",
+            content: "❌ All keys have already been claimed!",
             ephemeral: true,
           });
         }
@@ -1067,10 +1097,10 @@ client.on("interactionCreate", async interaction => {
         return interaction.reply({
           embeds: [
             makeEmbed(
-              "🎉 Clé réclamée !",
-              `Voici ta clé :\n\n\`${availableKey.key}\`\n\n` +
-              `Utilise-la avec le bouton **Redeem Key** du panel.\n\n` +
-              `⚠️ Les clés restantes sont limitées — premier arrivé, premier servi !`,
+              "🎉 Key Claimed!",
+              `Here is your key:\n\n\`${availableKey.key}\`\n\n` +
+              `Use it with the **Redeem Key** button on the panel.\n\n` +
+              `⚠️ Remaining keys are limited — first come, first served!`,
               0x22C55E
             ),
           ],
@@ -1176,7 +1206,6 @@ client.on("interactionCreate", async interaction => {
         return interaction.showModal(modal);
       }
 
-      // ✅ Get Script avec génération de lien raw privé
       if (id === "get_script") {
         return handleGetScript(interaction);
       }
@@ -1201,7 +1230,7 @@ client.on("interactionCreate", async interaction => {
       }
     }
 
-    // ============ MODAL REDEEM ============
+    // ============ REDEEM MODAL ============
     if (interaction.isModalSubmit() && interaction.customId === "redeem_modal") {
       await interaction.deferReply({ ephemeral: true });
 
