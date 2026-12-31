@@ -42,8 +42,7 @@ const client = new Client({
 const activeTicketCreations = new Set();
 const pendingPanels = new Map();
 
-// Map: messageId (panel message) -> scriptName
-// Used to verify the user redeems a key for the correct script
+// Map: panel message ID -> scriptName
 const panelMessageScripts = new Map();
 
 // HWID cooldown: 24h per user
@@ -91,7 +90,7 @@ async function createTicket(interaction, type) {
 
   if (activeTicketCreations.has(lock)) {
     return interaction.reply({
-      content: "## Your ticket is already being created.",
+      content: "### Your ticket is already being created.",
       ephemeral: true,
     });
   }
@@ -109,7 +108,7 @@ async function createTicket(interaction, type) {
 
     if (existing) {
       return interaction.editReply({
-        content: `## You already have an open ticket: ${existing}`,
+        content: `### You already have an open ticket: ${existing}`,
       });
     }
 
@@ -182,13 +181,23 @@ async function createTicket(interaction, type) {
 
     return interaction.editReply({
       content: error.message === "SANTA_API_NOT_CONFIGURED"
-        ? "## The website API is not configured yet."
-        : "## Unable to create your ticket. Please try again later.",
+        ? "### The website API is not configured yet."
+        : "### Unable to create your ticket. Please try again later.",
     });
   } finally {
     activeTicketCreations.delete(lock);
   }
 }
+
+const durationChoices = [
+  { name: "1 Minute", value: "1min" },
+  { name: "1 Hour", value: "1h" },
+  { name: "1 Day", value: "1d" },
+  { name: "3 Days", value: "3d" },
+  { name: "1 Month", value: "1month" },
+  { name: "3 Months", value: "3month" },
+  { name: "Lifetime", value: "lifetime" }
+];
 
 const commands = [
   new SlashCommandBuilder()
@@ -223,13 +232,7 @@ const commands = [
       o.setName("duration")
         .setDescription("Choose the key duration")
         .setRequired(true)
-        .addChoices(
-          { name: "1 Minute", value: "1min" },
-          { name: "1 Hour", value: "1h" },
-          { name: "1 Day", value: "1d" },
-          { name: "1 Month", value: "1month" },
-          { name: "Lifetime", value: "lifetime" }
-        )
+        .addChoices(...durationChoices)
     ),
 
   new SlashCommandBuilder()
@@ -334,13 +337,7 @@ const commands = [
       o.setName("duration")
         .setDescription("Key duration")
         .setRequired(true)
-        .addChoices(
-          { name: "1 Minute", value: "1min" },
-          { name: "1 Hour", value: "1h" },
-          { name: "1 Day", value: "1d" },
-          { name: "1 Month", value: "1month" },
-          { name: "Lifetime", value: "lifetime" }
-        )
+        .addChoices(...durationChoices)
     )
     .addStringOption(o =>
       o.setName("script")
@@ -412,7 +409,7 @@ async function startKeyDrop(interaction, count, delay, duration, scriptName) {
   }
 
   if (!keys.length) {
-    return interaction.editReply({ content: "## No keys were generated." });
+    return interaction.editReply({ content: "### No keys were generated." });
   }
 
   keys = keys.map(k =>
@@ -469,7 +466,7 @@ async function startKeyDrop(interaction, count, delay, duration, scriptName) {
   });
 
   await interaction.editReply({
-    content: `✅ Key drop started with **${keys.length}** key(s) in ${delay}s for script **${scriptName}** (${duration}).`,
+    content: `### Key drop started with **${keys.length}** key(s) in ${delay}s for script **${scriptName}** (${duration}).`,
   });
 
   let remaining = delay;
@@ -569,7 +566,7 @@ async function handleResetHwid(interaction) {
         embeds: [
           makeEmbed(
             "⏳ Cooldown active",
-            `## You already used your HWID reset recently.\n\n` +
+            `### You already used your HWID reset recently.\n\n` +
             `Try again in **${hours}h ${minutes}m ${seconds}s**.`,
             0xDC2626
           ),
@@ -607,11 +604,11 @@ async function handleResetHwid(interaction) {
   } catch (error) {
     console.error("Reset HWID error:", error);
 
-    let msg = "## Unable to reset your HWID. Try again later.";
+    let msg = "### Unable to reset your HWID. Try again later.";
     if (error.message === "RESET_HWID_NOT_CONFIGURED") {
-      msg = "## The HWID reset endpoint is not configured on the website.";
+      msg = "### The HWID reset endpoint is not configured on the website.";
     } else if (error.message?.startsWith("API_ERROR_")) {
-      msg = `## Website error (${error.message}). Try again later.`;
+      msg = `### Website error (${error.message}). Try again later.`;
     }
 
     return interaction.editReply({
@@ -650,7 +647,7 @@ async function handleGetScript(interaction) {
         embeds: [
           makeEmbed(
             "Access denied",
-            "## You do not have a redeemed key or whitelist for this script.",
+            "### You do not have a redeemed key or whitelist for this script.",
             0xDC2626
           ),
         ],
@@ -662,7 +659,7 @@ async function handleGetScript(interaction) {
         embeds: [
           makeEmbed(
             "Error",
-            "## No script is linked to your access. Contact an admin.",
+            "### No script is linked to your access. Contact an admin.",
             0xDC2626
           ),
         ],
@@ -711,9 +708,9 @@ async function handleGetScript(interaction) {
   } catch (error) {
     console.error("Get script error:", error);
 
-    let msg = "## Unable to fetch the script. Try again later.";
+    let msg = "### Unable to fetch the script. Try again later.";
     if (error.message === "RAW_LINK_GENERATION_FAILED") {
-      msg = "## Unable to generate the private raw link.";
+      msg = "### Unable to generate the private raw link.";
     }
 
     return interaction.editReply({
@@ -731,7 +728,7 @@ client.on("interactionCreate", async interaction => {
       if (command === "panel") {
         if (!isManager(interaction.member)) {
           return interaction.reply({
-            content: "## Administrator permission required.",
+            content: "### Administrator permission required.",
             ephemeral: true,
           });
         }
@@ -752,7 +749,7 @@ client.on("interactionCreate", async interaction => {
 
         if (scripts.length === 0) {
           return interaction.editReply({
-            content: "## No scripts have been created yet. Use `/createscript` first.",
+            content: "### No scripts have been created yet. Use `/createscript` first.",
           });
         }
 
@@ -788,7 +785,7 @@ client.on("interactionCreate", async interaction => {
       if (command === "panelpurchase") {
         if (!isManager(interaction.member)) {
           return interaction.reply({
-            content: "## Administrator permission required.",
+            content: "### Administrator permission required.",
             ephemeral: true,
           });
         }
@@ -818,7 +815,7 @@ client.on("interactionCreate", async interaction => {
       if (command === "keydrop") {
         if (!isManager(interaction.member)) {
           return interaction.reply({
-            content: "## Administrator permission required.",
+            content: "### Administrator permission required.",
             ephemeral: true,
           });
         }
@@ -834,7 +831,7 @@ client.on("interactionCreate", async interaction => {
       if (command === "generatekeyuser") {
         if (!isManager(interaction.member)) {
           return interaction.reply({
-            content: "## Administrator permission required.",
+            content: "### Administrator permission required.",
             ephemeral: true,
           });
         }
@@ -857,7 +854,7 @@ client.on("interactionCreate", async interaction => {
       if (command === "deletekeyuser") {
         if (!isManager(interaction.member)) {
           return interaction.reply({
-            content: "## Administrator permission required.",
+            content: "### Administrator permission required.",
             ephemeral: true,
           });
         }
@@ -893,7 +890,7 @@ client.on("interactionCreate", async interaction => {
       if (command === "deletescript") {
         if (!isManager(interaction.member)) {
           return interaction.reply({
-            content: "## Administrator permission required.",
+            content: "### Administrator permission required.",
             ephemeral: true,
           });
         }
@@ -928,7 +925,7 @@ client.on("interactionCreate", async interaction => {
       if (["freeze", "unfreeze"].includes(command)) {
         if (!isManager(interaction.member)) {
           return interaction.reply({
-            content: "## Administrator permission required.",
+            content: "### Administrator permission required.",
             ephemeral: true,
           });
         }
@@ -948,7 +945,7 @@ client.on("interactionCreate", async interaction => {
       if (["blacklist", "unblacklist", "whitelist", "unwhitelist"].includes(command)) {
         if (!isManager(interaction.member)) {
           return interaction.reply({
-            content: "## Administrator permission required.",
+            content: "### Administrator permission required.",
             ephemeral: true,
           });
         }
@@ -971,7 +968,7 @@ client.on("interactionCreate", async interaction => {
         } catch (err) {
           console.error(`${command} error:`, err);
           return interaction.editReply({
-            content: `## Error during \`${command}\`: ${err.message}`,
+            content: `### Error during \`${command}\`: ${err.message}`,
           });
         }
       }
@@ -979,7 +976,7 @@ client.on("interactionCreate", async interaction => {
       if (command === "createscript") {
         if (!isManager(interaction.member)) {
           return interaction.reply({
-            content: "## Administrator permission required.",
+            content: "### Administrator permission required.",
             ephemeral: true,
           });
         }
@@ -991,13 +988,13 @@ client.on("interactionCreate", async interaction => {
 
         if (!/\.(lua|luau|txt)$/i.test(file.name)) {
           return interaction.editReply({
-            content: "## Only .lua, .luau and .txt files are accepted.",
+            content: "### Only .lua, .luau and .txt files are accepted.",
           });
         }
 
         if (file.size > 1024 * 1024) {
           return interaction.editReply({
-            content: "## The file must be smaller than 1 MB.",
+            content: "### The file must be smaller than 1 MB.",
           });
         }
 
@@ -1024,7 +1021,7 @@ client.on("interactionCreate", async interaction => {
 
       if (!pending) {
         return interaction.update({
-          content: "## This panel selection has expired. Run `/panel` again.",
+          content: "### This panel selection has expired. Run `/panel` again.",
           components: [],
         });
       }
@@ -1034,7 +1031,7 @@ client.on("interactionCreate", async interaction => {
         !isManager(interaction.member)
       ) {
         return interaction.reply({
-          content: "## You cannot use someone else's panel selection.",
+          content: "### You cannot use someone else's panel selection.",
           ephemeral: true,
         });
       }
@@ -1079,11 +1076,10 @@ client.on("interactionCreate", async interaction => {
         components: [row],
       });
 
-      // Store the script linked to this panel message
       panelMessageScripts.set(sent.id, scriptName);
 
       return interaction.editReply({
-        content: `✅ Panel created.`,
+        content: `### Panel created.`,
         components: [],
       });
     }
@@ -1097,21 +1093,21 @@ client.on("interactionCreate", async interaction => {
 
         if (!drop) {
           return interaction.reply({
-            content: "## This key drop is over or not found.",
+            content: "### This key drop is over or not found.",
             ephemeral: true,
           });
         }
 
         if (!drop.live || Date.now() < drop.endsAt) {
           return interaction.reply({
-            content: "## The key drop has not started yet!",
+            content: "### The key drop has not started yet!",
             ephemeral: true,
           });
         }
 
         if (drop.claimed.has(interaction.user.id)) {
           return interaction.reply({
-            content: "## You already claimed a key in this drop.",
+            content: "### You already claimed a key in this drop.",
             ephemeral: true,
           });
         }
@@ -1119,7 +1115,7 @@ client.on("interactionCreate", async interaction => {
         const availableKey = drop.keys.find(k => !k.__claimed);
         if (!availableKey) {
           return interaction.reply({
-            content: "## The key is already taken",
+            content: "### The key is already taken",
             ephemeral: true,
           });
         }
@@ -1167,7 +1163,7 @@ client.on("interactionCreate", async interaction => {
 
         if (!isTicketChannel(channel)) {
           return interaction.reply({
-            content: "## This is not a SANTA BOT ticket.",
+            content: "### This is not a SANTA BOT ticket.",
             ephemeral: true,
           });
         }
@@ -1177,7 +1173,7 @@ client.on("interactionCreate", async interaction => {
 
         if (!isOwner && !isManager(interaction.member)) {
           return interaction.reply({
-            content: "## Only the ticket creator or a server administrator can close this ticket.",
+            content: "### Only the ticket creator or a server administrator can close this ticket.",
             ephemeral: true,
           });
         }
@@ -1194,7 +1190,7 @@ client.on("interactionCreate", async interaction => {
       if (id.startsWith("confirm_delete_")) {
         if (!isManager(interaction.member)) {
           return interaction.reply({
-            content: "## Administrator permission required.",
+            content: "### Administrator permission required.",
             ephemeral: true,
           });
         }
@@ -1222,7 +1218,7 @@ client.on("interactionCreate", async interaction => {
       if (id.startsWith("confirm_script_delete:")) {
         if (!isManager(interaction.member)) {
           return interaction.reply({
-            content: "## Administrator permission required.",
+            content: "### Administrator permission required.",
             ephemeral: true,
           });
         }
@@ -1241,7 +1237,6 @@ client.on("interactionCreate", async interaction => {
       }
 
       if (id === "redeem_key") {
-        // Get the script linked to this panel message
         const scriptName = panelMessageScripts.get(interaction.message?.id) || null;
 
         const modal = new ModalBuilder()
@@ -1295,35 +1290,7 @@ client.on("interactionCreate", async interaction => {
         .toUpperCase();
 
       try {
-        // Verify the key exists, belongs to this script, and is associated with this Discord user
-        let verification = null;
-
-        if (typeof api.verifyRedeemKey === "function") {
-          verification = await api.verifyRedeemKey(key, interaction.user.id, panelScript);
-        } else if (typeof api.request === "function") {
-          verification = await api.request("/api/keys/verify-redeem", "POST", {
-            key,
-            discordId: interaction.user.id,
-            scriptName: panelScript,
-          });
-        }
-
-        // If API verification fails, block
-        if (!verification || verification.valid !== true) {
-          const reason = verification?.reason || "INVALID_KEY";
-          let msg = "## Invalid key.";
-          if (reason === "WRONG_SCRIPT") msg = "## This key is not for this script.";
-          if (reason === "WRONG_USER") msg = "## This key is not linked to your Discord account.";
-          if (reason === "BLACKLISTED") msg = "## You are blacklisted from this script.";
-          if (reason === "FROZEN") msg = "## This key is frozen.";
-          if (reason === "EXPIRED") msg = "## This key has expired.";
-
-          return interaction.editReply({
-            embeds: [makeEmbed("Error", msg, 0xDC2626)],
-          });
-        }
-
-        // Confirm redeem on the API
+        // Redeem directly — no script error blocking message
         await api.redeemKey(key, interaction.user.id);
 
         if (BUYER_ROLE_ID && interaction.guild) {
@@ -1335,7 +1302,7 @@ client.on("interactionCreate", async interaction => {
           embeds: [
             makeEmbed(
               "✅ Script key redeemed successfully",
-              `## Script key redeemed successfully ✅\n\n` +
+              `### Script key redeemed successfully ✅\n\n` +
               `📜 Script: **${panelScript || "Unknown"}**\n` +
               `🔑 Key: \`${key}\`\n\n` +
               `You can now click **Get Script** to get your private raw link.`,
@@ -1346,9 +1313,9 @@ client.on("interactionCreate", async interaction => {
       } catch (err) {
         console.error("Redeem modal error:", err);
 
-        let msg = "## Unable to redeem this key. Try again later.";
+        let msg = "### Unable to redeem this key. Try again later.";
         if (err.message === "SANTA_API_NOT_CONFIGURED") {
-          msg = "## The website API is not configured yet.";
+          msg = "### The website API is not configured yet.";
         }
 
         return interaction.editReply({
@@ -1359,9 +1326,9 @@ client.on("interactionCreate", async interaction => {
   } catch (error) {
     console.error("SANTA BOT interaction error:", error);
 
-    let message = "## An error occurred. Please try again.";
+    let message = "### An error occurred. Please try again.";
     if (error.message === "SANTA_API_NOT_CONFIGURED") {
-      message = "## The SANTA website API is not configured yet.";
+      message = "### The SANTA website API is not configured yet.";
     }
 
     if (interaction.isRepliable()) {
