@@ -52,6 +52,9 @@ const hwidCooldowns = new Map();
 // Active keydrops
 const activeKeyDrops = new Map();
 
+// Stockage local user -> { key, scriptName } pour get_script
+const userKeys = new Map();
+
 // ============ EMOJIS CUSTOM ============
 const EMOJI = {
   getScript: "<:IMG_7792:1588221082341613690>",
@@ -78,7 +81,7 @@ const SHORTCODES = {
   ":cerberus:": "<:IMG_7697:1588232886971011093>",
   ":gold:": "<:IMG_7812:1588233163447210074>",
   ":argent:": "<:IMG_7806:1588230367221907509>",
-  ":GTA6:": "<:<:IMG_7799:1588225455872287000>",
+  ":GTA6:": "<:IMG_7799:1588225455872287000>",
 };
 
 function formatShortcodes(text) {
@@ -714,7 +717,16 @@ async function handleGetScript(interaction) {
     const userId = interaction.user.id;
     const info = await api.getMyInfo(userId);
 
-    const key = info?.key || info?.redeemKey || info?.santaKey || info?.user?.key || null;
+    // Récupère la key (API ou stockage local du keydrop/redeem)
+    const local = userKeys.get(userId);
+    const key =
+      info?.key ||
+      info?.redeemKey ||
+      info?.santaKey ||
+      info?.user?.key ||
+      local?.key ||
+      null;
+
     const whitelisted = Boolean(
       info?.whitelisted ||
         info?.whitelist ||
@@ -722,11 +734,13 @@ async function handleGetScript(interaction) {
         (Array.isArray(info?.scripts) && info.scripts.length > 0) ||
         (Array.isArray(info?.whitelistScripts) && info.whitelistScripts.length > 0)
     );
+
     const scriptName =
       info?.script ||
       info?.scriptName ||
       info?.user?.script ||
       info?.user?.scriptName ||
+      local?.scriptName ||
       (Array.isArray(info?.scripts) && info.scripts[0]) ||
       (Array.isArray(info?.whitelistScripts) && info.whitelistScripts[0]) ||
       null;
@@ -755,6 +769,7 @@ async function handleGetScript(interaction) {
       });
     }
 
+    // 1) Génère un lien raw privé unique user + script
     let rawUrl = null;
     try {
       if (typeof api.getPrivateRawLink === "function") {
@@ -765,19 +780,21 @@ async function handleGetScript(interaction) {
         rawUrl = res?.url || res?.rawUrl || null;
       }
     } catch (e) {
-      console.error("Raw link API error:", e);
+      console.error("Raw link API error:", e.message);
     }
 
+    // 2) Fallback local si l'API ne renvoie pas d'URL
     if (!rawUrl) {
-      const base = RAW_BASE_URL || "https://santa.example.com/raw";
+      const base = RAW_BASE_URL || "https://tonsite.com/raw";
       const token = crypto
         .createHash("sha256")
         .update(`${userId}:${scriptName}:${Date.now()}`)
         .digest("hex")
-        .slice(0, 32);
-      rawUrl = `${base}/${encodeURIComponent(scriptName)}/${token}`;
+        .slice(0, 40);
+      rawUrl = `${base.replace(/\/$/, "")}/${token}`;
     }
 
+    // 3) Bloc final : -- key=... puis loadstring
     const keyLabel = key || "WHITELIST";
     const codeBlock = `-- key=${keyLabel}\nloadstring(game:HttpGet("${rawUrl}"))()`;
 
@@ -948,6 +965,10 @@ client.on("interactionCreate", async interaction => {
         const user = interaction.options.getUser("user");
         const duration = interaction.options.getString("duration");
         const result = await api.createKey(user.id, duration);
+
+        // Sauvegarde locale de la key pour get_script
+        userKeys.set(user.id, { key: result.key, scriptName: result.scriptName || null });
+
         return interaction.editReply({
           content: `${EMOJI.certified} Key for ${user.tag}:\n\`${result.key}\`\n${EMOJI.hourglass} Duration: **${duration}**`,
         });
@@ -1195,6 +1216,12 @@ client.on("interactionCreate", async interaction => {
         availableKey.__claimed = true;
         drop.claimed.add(interaction.user.id);
 
+        // Stockage local pour get_script
+        userKeys.set(interaction.user.id, {
+          key: availableKey.key,
+          scriptName: drop.scriptName,
+        });
+
         try {
           if (typeof api.associateKey === "function") {
             await api.associateKey(
@@ -1266,6 +1293,7 @@ client.on("interactionCreate", async interaction => {
         await interaction.deferUpdate();
         const userId = id.replace("confirm_delete_", "");
         await api.deleteUserKey(userId, "Revoked by a SANTA BOT administrator.");
+        userKeys.delete(userId);
         return interaction.editReply({
           embeds: [
             makeEmbed(
@@ -1347,6 +1375,9 @@ client.on("interactionCreate", async interaction => {
 
       const panelScript = interaction.customId.split(":")[1] || null;
       const key = interaction.fields.getTextInputValue("key").trim().toUpperCase();
+
+      // Stockage local pour get_script
+      userKeys.set(interaction.user.id, { key, scriptName: panelScript });
 
       try {
         await api.redeemKey(key, interaction.user.id);
