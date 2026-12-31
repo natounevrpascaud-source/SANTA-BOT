@@ -14,6 +14,8 @@ const {
   ModalBuilder,
   TextInputBuilder,
   TextInputStyle,
+  ChannelType,
+  PermissionFlagsBits,
 } = require("discord.js");
 
 const api = require("./api");
@@ -24,7 +26,6 @@ const {
   GUILD_ID,
   MANAGER_ROLE_ID,
   BUYER_ROLE_ID,
-  PORT,
 } = process.env;
 
 if (!DISCORD_TOKEN || !CLIENT_ID || !GUILD_ID) {
@@ -35,22 +36,19 @@ const client = new Client({
   intents: [GatewayIntentBits.Guilds],
 });
 
+const activeTicketCreations = new Set();
+
 function isManager(member) {
   return Boolean(
-    MANAGER_ROLE_ID &&
-    member?.roles?.cache?.has(MANAGER_ROLE_ID)
+    member?.permissions?.has(PermissionFlagsBits.Administrator) ||
+    (
+      MANAGER_ROLE_ID &&
+      member?.roles?.cache?.has(MANAGER_ROLE_ID)
+    )
   );
 }
 
-function errorMessage(error) {
-  if (error.message === "SANTA_API_NOT_CONFIGURED") {
-    return "SANTA BOT website API is not configured yet.";
-  }
-
-  return "The operation failed. Please try again later.";
-}
-
-function panelEmbed(title, description, color = 0x7C3AED) {
+function makeEmbed(title, description, color = 0x7C3AED) {
   return new EmbedBuilder()
     .setTitle(title)
     .setDescription(description)
@@ -58,56 +56,162 @@ function panelEmbed(title, description, color = 0x7C3AED) {
     .setFooter({ text: "SANTA BOT" });
 }
 
+function isTicketChannel(channel) {
+  return Boolean(
+    channel &&
+    channel.type === ChannelType.GuildText &&
+    channel.topic?.startsWith("SANTA_TICKET:")
+  );
+}
+
+function ticketOwnerId(channel) {
+  if (!isTicketChannel(channel)) return null;
+  return channel.topic.split(":")[1];
+}
+
+async function createTicket(interaction, type) {
+  const guild = interaction.guild;
+  const user = interaction.user;
+  const lock = `${guild.id}:${user.id}:${type}`;
+
+  if (activeTicketCreations.has(lock)) {
+    return interaction.reply({
+      content: "Your ticket is already being created.",
+      ephemeral: true,
+    });
+  }
+
+  activeTicketCreations.add(lock);
+
+  try {
+    await interaction.deferReply({ ephemeral: true });
+
+    const existing = guild.channels.cache.find(channel =>
+      isTicketChannel(channel) &&
+      ticketOwnerId(channel) === user.id &&
+      channel.topic.includes(`:${type}:`)
+    );
+
+    if (existing) {
+      return interaction.editReply({
+        content: `You already have an open ticket: ${existing}`,
+      });
+    }
+
+    const numberResult = await api.nextTicketNumber(type, user.id);
+
+    const number = Number(numberResult.number);
+
+    if (!Number.isSafeInteger(number) || number < 1) {
+      throw new Error("Invalid ticket number returned by website.");
+    }
+
+    const prefix = type === "purchase" ? "ticket" : "helps";
+    const display = type === "purchase" ? "Ticket" : "Help";
+
+    const channel = await guild.channels.create({
+      name: `${prefix}-${number}`,
+      type: ChannelType.GuildText,
+      topic: `SANTA_TICKET:${user.id}:${type}:${number}`,
+      permissionOverwrites: [
+        {
+          id: guild.roles.everyone.id,
+          deny: [PermissionFlagsBits.ViewChannel],
+        },
+        {
+          id: user.id,
+          allow: [
+            PermissionFlagsBits.ViewChannel,
+            PermissionFlagsBits.SendMessages,
+            PermissionFlagsBits.ReadMessageHistory,
+            PermissionFlagsBits.AttachFiles,
+          ],
+        },
+        {
+          id: client.user.id,
+          allow: [
+            PermissionFlagsBits.ViewChannel,
+            PermissionFlagsBits.SendMessages,
+            PermissionFlagsBits.ManageChannels,
+            PermissionFlagsBits.ReadMessageHistory,
+          ],
+        },
+      ],
+    });
+
+    const embed = makeEmbed(
+      `SANTA BOT ${display}`,
+      "Please don't spam-ping the owner. If you want to close this ticket, click the button below.",
+      0x5865F2
+    );
+
+    const row = new ActionRowBuilder().addComponents(
+      new ButtonBuilder()
+        .setCustomId("close_ticket")
+        .setLabel("Close Ticket")
+        .setEmoji("🔒")
+        .setStyle(ButtonStyle.Danger)
+    );
+
+    await channel.send({
+      content: `<@${user.id}>`,
+      embeds: [embed],
+      components: [row],
+      allowedMentions: { users: [user.id] },
+    });
+
+    return interaction.editReply({
+      content: `Your ${display.toLowerCase()} has been created: ${channel}`,
+    });
+  } catch (error) {
+    console.error("Ticket creation error:", error);
+
+    return interaction.editReply({
+      content: error.message === "SANTA_API_NOT_CONFIGURED"
+        ? "The website API is not configured yet."
+        : "Unable to create your ticket. Please try again later.",
+    });
+  } finally {
+    activeTicketCreations.delete(lock);
+  }
+}
+
 const commands = [
   new SlashCommandBuilder()
     .setName("panel")
-    .setDescription("Create the SANTA BOT main panel")
+    .setDescription("Create the main SANTA BOT panel")
     .addStringOption(o =>
-      o.setName("title")
-        .setDescription("Panel title")
-        .setRequired(true)
+      o.setName("title").setDescription("Panel title").setRequired(true)
     )
     .addStringOption(o =>
-      o.setName("description")
-        .setDescription("Panel description")
-        .setRequired(true)
+      o.setName("description").setDescription("Panel description").setRequired(true)
     ),
 
   new SlashCommandBuilder()
     .setName("panelpurchase")
-    .setDescription("Create a purchase panel")
+    .setDescription("Create the purchase panel")
     .addStringOption(o =>
-      o.setName("title")
-        .setDescription("Panel title")
-        .setRequired(true)
+      o.setName("title").setDescription("Panel title").setRequired(true)
     )
     .addStringOption(o =>
-      o.setName("description")
-        .setDescription("Panel description")
-        .setRequired(true)
+      o.setName("description").setDescription("Panel description").setRequired(true)
     ),
 
   new SlashCommandBuilder()
     .setName("generatekeyuser")
     .setDescription("Generate a key for a user")
     .addUserOption(o =>
-      o.setName("user")
-        .setDescription("User")
-        .setRequired(true)
+      o.setName("user").setDescription("User").setRequired(true)
     ),
 
   new SlashCommandBuilder()
     .setName("deletekeyuser")
-    .setDescription("Revoke a user's key")
+    .setDescription("Delete a user's key")
     .addUserOption(o =>
-      o.setName("user")
-        .setDescription("User")
-        .setRequired(true)
+      o.setName("user").setDescription("User").setRequired(true)
     )
     .addStringOption(o =>
-      o.setName("reason")
-        .setDescription("Reason")
-        .setRequired(false)
+      o.setName("reason").setDescription("Reason").setRequired(false)
     ),
 
   new SlashCommandBuilder()
@@ -160,32 +264,45 @@ const commands = [
 
   new SlashCommandBuilder()
     .setName("createscript")
-    .setDescription("Register a script on the SANTA website")
+    .setDescription("Create a script")
     .addStringOption(o =>
       o.setName("name").setDescription("Script name").setRequired(true)
     )
     .addAttachmentOption(o =>
-      o.setName("file").setDescription("Code file").setRequired(true)
+      o.setName("file").setDescription("Script file").setRequired(true)
+    ),
+
+  new SlashCommandBuilder()
+    .setName("deletescript")
+    .setDescription("Delete a script")
+    .addStringOption(o =>
+      o.setName("name").setDescription("Script name").setRequired(true)
     ),
 
   new SlashCommandBuilder()
     .setName("keydrop")
     .setDescription("Create a key drop")
     .addIntegerOption(o =>
-      o.setName("count")
-        .setDescription("Number of keys")
-        .setMinValue(1)
-        .setMaxValue(50)
-        .setRequired(true)
+      o.setName("count").setDescription("Number of keys")
+        .setMinValue(1).setMaxValue(50).setRequired(true)
     )
     .addIntegerOption(o =>
-      o.setName("delay")
-        .setDescription("Countdown in seconds")
-        .setMinValue(1)
-        .setMaxValue(840)
-        .setRequired(true)
+      o.setName("delay").setDescription("Countdown seconds")
+        .setMinValue(1).setMaxValue(840).setRequired(true)
     ),
 ];
+
+async function publishPanel(interaction, embed, components) {
+  await interaction.channel.send({
+    embeds: [embed],
+    components,
+  });
+
+  return interaction.reply({
+    content: "Panel created.",
+    ephemeral: true,
+  });
+}
 
 async function registerCommands() {
   const rest = new REST({ version: "10" }).setToken(DISCORD_TOKEN);
@@ -198,77 +315,53 @@ async function registerCommands() {
   console.log("SANTA BOT commands registered.");
 }
 
-async function publishPanel(interaction, embed, components) {
-  await interaction.channel.send({
-    embeds: [embed],
-    components,
-  });
-
-  await interaction.reply({
-    content: "Panel created.",
-    ephemeral: true,
-  });
-}
-
 client.on("interactionCreate", async interaction => {
   try {
     if (interaction.isChatInputCommand()) {
       const command = interaction.commandName;
 
-      if (command === "panel") {
+      if (command === "panel" || command === "panelpurchase") {
         if (!isManager(interaction.member)) {
           return interaction.reply({
-            content: "Manager role required.",
+            content: "Administrator permission required.",
             ephemeral: true,
           });
         }
 
-        const embed = panelEmbed(
+        const embed = makeEmbed(
           interaction.options.getString("title"),
           interaction.options.getString("description")
         );
 
-        const row = new ActionRowBuilder().addComponents(
-          new ButtonBuilder()
-            .setCustomId("get_script")
-            .setLabel("Get Script")
-            .setEmoji("🔑")
-            .setStyle(ButtonStyle.Success),
+        if (command === "panel") {
+          const row = new ActionRowBuilder().addComponents(
+            new ButtonBuilder()
+              .setCustomId("get_script")
+              .setLabel("Get Script")
+              .setEmoji("🔑")
+              .setStyle(ButtonStyle.Success),
 
-          new ButtonBuilder()
-            .setCustomId("reset_hwid")
-            .setLabel("Reset HWID")
-            .setEmoji("🔄")
-            .setStyle(ButtonStyle.Secondary),
+            new ButtonBuilder()
+              .setCustomId("reset_hwid")
+              .setLabel("Reset HWID")
+              .setEmoji("🔄")
+              .setStyle(ButtonStyle.Secondary),
 
-          new ButtonBuilder()
-            .setCustomId("redeem_key")
-            .setLabel("Redeem Key")
-            .setEmoji("🎁")
-            .setStyle(ButtonStyle.Primary),
+            new ButtonBuilder()
+              .setCustomId("redeem_key")
+              .setLabel("Redeem Key")
+              .setEmoji("🎁")
+              .setStyle(ButtonStyle.Primary),
 
-          new ButtonBuilder()
-            .setCustomId("my_info")
-            .setLabel("My Info")
-            .setEmoji("📊")
-            .setStyle(ButtonStyle.Secondary)
-        );
+            new ButtonBuilder()
+              .setCustomId("my_info")
+              .setLabel("My Info")
+              .setEmoji("📊")
+              .setStyle(ButtonStyle.Secondary)
+          );
 
-        return publishPanel(interaction, embed, [row]);
-      }
-
-      if (command === "panelpurchase") {
-        if (!isManager(interaction.member)) {
-          return interaction.reply({
-            content: "Manager role required.",
-            ephemeral: true,
-          });
+          return publishPanel(interaction, embed, [row]);
         }
-
-        const embed = panelEmbed(
-          interaction.options.getString("title"),
-          interaction.options.getString("description")
-        );
 
         const row = new ActionRowBuilder().addComponents(
           new ButtonBuilder()
@@ -287,10 +380,24 @@ client.on("interactionCreate", async interaction => {
         return publishPanel(interaction, embed, [row]);
       }
 
+      if (command === "keydrop") {
+        if (!isManager(interaction.member)) {
+          return interaction.reply({
+            content: "Administrator permission required.",
+            ephemeral: true,
+          });
+        }
+
+        return interaction.reply({
+          content: "Key drop requires the website key-drop API, which is not configured yet.",
+          ephemeral: true,
+        });
+      }
+
       if (command === "generatekeyuser") {
         if (!isManager(interaction.member)) {
           return interaction.reply({
-            content: "Manager role required.",
+            content: "Administrator permission required.",
             ephemeral: true,
           });
         }
@@ -298,7 +405,6 @@ client.on("interactionCreate", async interaction => {
         await interaction.deferReply({ ephemeral: true });
 
         const user = interaction.options.getUser("user");
-
         const result = await api.createKey(user.id);
 
         return interaction.editReply({
@@ -309,19 +415,18 @@ client.on("interactionCreate", async interaction => {
       if (command === "deletekeyuser") {
         if (!isManager(interaction.member)) {
           return interaction.reply({
-            content: "Manager role required.",
+            content: "Administrator permission required.",
             ephemeral: true,
           });
         }
 
         const user = interaction.options.getUser("user");
-        const reason =
-          interaction.options.getString("reason") || "No reason provided.";
+        const reason = interaction.options.getString("reason") || "No reason provided.";
 
         const row = new ActionRowBuilder().addComponents(
           new ButtonBuilder()
             .setCustomId(`confirm_delete_${user.id}`)
-            .setLabel("Confirm revocation")
+            .setLabel("Confirm")
             .setStyle(ButtonStyle.Danger),
 
           new ButtonBuilder()
@@ -332,9 +437,44 @@ client.on("interactionCreate", async interaction => {
 
         return interaction.reply({
           embeds: [
-            panelEmbed(
-              "Confirm key revocation",
-              `Are you sure you want to revoke the key belonging to <@${user.id}>?\nReason: ${reason}`,
+            makeEmbed(
+              "Confirm key deletion",
+              `Delete the key belonging to <@${user.id}>?\nReason: ${reason}`,
+              0xDC2626
+            ),
+          ],
+          components: [row],
+          ephemeral: true,
+        });
+      }
+
+      if (command === "deletescript") {
+        if (!isManager(interaction.member)) {
+          return interaction.reply({
+            content: "Administrator permission required.",
+            ephemeral: true,
+          });
+        }
+
+        const name = interaction.options.getString("name");
+
+        const row = new ActionRowBuilder().addComponents(
+          new ButtonBuilder()
+            .setCustomId(`confirm_script_delete:${encodeURIComponent(name)}`)
+            .setLabel("Confirm deletion")
+            .setStyle(ButtonStyle.Danger),
+
+          new ButtonBuilder()
+            .setCustomId("cancel_script_delete")
+            .setLabel("Cancel")
+            .setStyle(ButtonStyle.Secondary)
+        );
+
+        return interaction.reply({
+          embeds: [
+            makeEmbed(
+              "Delete script?",
+              `Are you sure you want to delete **${name}**?`,
               0xDC2626
             ),
           ],
@@ -346,7 +486,7 @@ client.on("interactionCreate", async interaction => {
       if (["freeze", "unfreeze"].includes(command)) {
         if (!isManager(interaction.member)) {
           return interaction.reply({
-            content: "Manager role required.",
+            content: "Administrator permission required.",
             ephemeral: true,
           });
         }
@@ -355,11 +495,8 @@ client.on("interactionCreate", async interaction => {
 
         const key = interaction.options.getString("key");
 
-        if (command === "freeze") {
-          await api.freezeKey(key);
-        } else {
-          await api.unfreezeKey(key);
-        }
+        if (command === "freeze") await api.freezeKey(key);
+        else await api.unfreezeKey(key);
 
         return interaction.editReply({
           content: `Key operation completed: ${command}.`,
@@ -369,7 +506,7 @@ client.on("interactionCreate", async interaction => {
       if (["blacklist", "unblacklist", "whitelist", "unwhitelist"].includes(command)) {
         if (!isManager(interaction.member)) {
           return interaction.reply({
-            content: "Manager role required.",
+            content: "Administrator permission required.",
             ephemeral: true,
           });
         }
@@ -377,24 +514,12 @@ client.on("interactionCreate", async interaction => {
         await interaction.deferReply({ ephemeral: true });
 
         const user = interaction.options.getUser("user");
-        const reason =
-          interaction.options.getString("reason") || "No reason provided.";
+        const reason = interaction.options.getString("reason") || "No reason provided.";
 
-        if (command === "blacklist") {
-          await api.blacklist(user.id, reason);
-        }
-
-        if (command === "unblacklist") {
-          await api.unblacklist(user.id);
-        }
-
-        if (command === "whitelist") {
-          await api.whitelist(user.id, reason);
-        }
-
-        if (command === "unwhitelist") {
-          await api.unwhitelist(user.id);
-        }
+        if (command === "blacklist") await api.blacklist(user.id, reason);
+        if (command === "unblacklist") await api.unblacklist(user.id);
+        if (command === "whitelist") await api.whitelist(user.id, reason);
+        if (command === "unwhitelist") await api.unwhitelist(user.id);
 
         return interaction.editReply({
           content: `${command} completed for ${user.tag}.`,
@@ -404,7 +529,7 @@ client.on("interactionCreate", async interaction => {
       if (command === "createscript") {
         if (!isManager(interaction.member)) {
           return interaction.reply({
-            content: "Manager role required.",
+            content: "Administrator permission required.",
             ephemeral: true,
           });
         }
@@ -428,36 +553,14 @@ client.on("interactionCreate", async interaction => {
 
         const response = await fetch(file.url);
 
-        if (!response.ok) {
-          throw new Error("Could not read uploaded file.");
-        }
+        if (!response.ok) throw new Error("Could not read uploaded file.");
 
         const code = await response.text();
 
         await api.createScript(name, code);
 
         return interaction.editReply({
-          content: `Script "${name}" registered successfully.`,
-        });
-      }
-
-      if (command === "keydrop") {
-        if (!isManager(interaction.member)) {
-          return interaction.reply({
-            content: "Manager role required.",
-            ephemeral: true,
-          });
-        }
-
-        return interaction.reply({
-          embeds: [
-            panelEmbed(
-              "SANTA BOT Key Drop",
-              "The key drop feature will activate once the website API supports key-drop sessions.",
-              0x2563EB
-            ),
-          ],
-          ephemeral: true,
+          content: `Script "${name}" created successfully.`,
         });
       }
     }
@@ -465,10 +568,47 @@ client.on("interactionCreate", async interaction => {
     if (interaction.isButton()) {
       const id = interaction.customId;
 
+      if (id === "purchase") {
+        return createTicket(interaction, "purchase");
+      }
+
+      if (id === "need_help") {
+        return createTicket(interaction, "help");
+      }
+
+      if (id === "close_ticket") {
+        const channel = interaction.channel;
+
+        if (!isTicketChannel(channel)) {
+          return interaction.reply({
+            content: "This is not a SANTA BOT ticket.",
+            ephemeral: true,
+          });
+        }
+
+        const ownerId = ticketOwnerId(channel);
+        const isOwner = interaction.user.id === ownerId;
+
+        if (!isOwner && !isManager(interaction.member)) {
+          return interaction.reply({
+            content: "Only the ticket creator or a server administrator can close this ticket.",
+            ephemeral: true,
+          });
+        }
+
+        await interaction.reply({
+          content: "This ticket will be closed.",
+          ephemeral: true,
+        });
+
+        await channel.delete("SANTA BOT ticket closed.");
+        return;
+      }
+
       if (id.startsWith("confirm_delete_")) {
         if (!isManager(interaction.member)) {
           return interaction.reply({
-            content: "Manager role required.",
+            content: "Administrator permission required.",
             ephemeral: true,
           });
         }
@@ -477,23 +617,41 @@ client.on("interactionCreate", async interaction => {
 
         const userId = id.replace("confirm_delete_", "");
 
-        await api.deleteUserKey(userId, "Revoked by a SANTA BOT manager.");
+        await api.deleteUserKey(userId, "Revoked by a SANTA BOT administrator.");
 
         return interaction.editReply({
           embeds: [
-            panelEmbed(
-              "Key revoked",
-              `The key belonging to <@${userId}> has been revoked.`,
-              0xDC2626
-            ),
+            makeEmbed("Key deleted", `Key belonging to <@${userId}> deleted.`, 0xDC2626),
           ],
           components: [],
         });
       }
 
-      if (id === "cancel_delete") {
+      if (id === "cancel_delete" || id === "cancel_script_delete") {
         return interaction.update({
-          embeds: [panelEmbed("Cancelled", "Key revocation cancelled.")],
+          embeds: [makeEmbed("Cancelled", "The operation was cancelled.")],
+          components: [],
+        });
+      }
+
+      if (id.startsWith("confirm_script_delete:")) {
+        if (!isManager(interaction.member)) {
+          return interaction.reply({
+            content: "Administrator permission required.",
+            ephemeral: true,
+          });
+        }
+
+        await interaction.deferUpdate();
+
+        const name = decodeURIComponent(id.split(":")[1]);
+
+        await api.deleteScript(name);
+
+        return interaction.editReply({
+          embeds: [
+            makeEmbed("Script deleted", `**${name}** was deleted successfully.`, 0xDC2626),
+          ],
           components: [],
         });
       }
@@ -520,7 +678,7 @@ client.on("interactionCreate", async interaction => {
       if (id === "get_script") {
         return interaction.reply({
           embeds: [
-            panelEmbed(
+            makeEmbed(
               "Access denied",
               "YOU DO NOT HAVE A KEY LINKED TO THIS SCRIPT.",
               0xDC2626
@@ -531,73 +689,65 @@ client.on("interactionCreate", async interaction => {
       }
 
       if (id === "my_info") {
-        return interaction.reply({
+        await interaction.deferReply({ ephemeral: true });
+
+        const info = await api.getMyInfo(interaction.user.id);
+
+        return interaction.editReply({
           embeds: [
-            panelEmbed(
+            makeEmbed(
               "My Information",
-              "Account information will be loaded from the SANTA website API."
+              `Account: <@${interaction.user.id}>\nStatus: ${info.status || "Unknown"}`
             ),
           ],
-          ephemeral: true,
         });
       }
 
       if (id === "reset_hwid") {
         return interaction.reply({
-          embeds: [
-            panelEmbed(
-              "Reset HWID",
-              "Device reset will be available when the website API is ready."
-            ),
-          ],
+          content: "Device reset will be available when the website API is ready.",
           ephemeral: true,
         });
       }
 
-      if (id === "purchase") {
-        return interaction.reply({
-          embeds: [
-            panelEmbed(
-              "Purchase",
-              "Purchase information will be connected to the SANTA website."
-            ),
-          ],
-          ephemeral: true,
-        });
-      }
-
-      if (id === "need_help") {
-        return interaction.reply({
-          embeds: [
-            panelEmbed(
-              "Need Help?",
-              "Please contact a SANTA BOT Manager."
-            ),
-          ],
-          ephemeral: true,
-        });
+      if (id === "purchase" || id === "need_help") {
+        return createTicket(
+          interaction,
+          id === "purchase" ? "purchase" : "help"
+        );
       }
     }
 
-    if (
-      interaction.isModalSubmit() &&
-      interaction.customId === "redeem_modal"
-    ) {
-      return interaction.reply({
-        embeds: [
-          panelEmbed(
-            "Website API required",
-            "Key redemption will be enabled once the SANTA website API is connected.",
-            0xDC2626
-          ),
-        ],
-        ephemeral: true,
+    if (interaction.isModalSubmit() && interaction.customId === "redeem_modal") {
+      await interaction.deferReply({ ephemeral: true });
+
+      const key = interaction.fields
+        .getTextInputValue("key")
+        .trim()
+        .toUpperCase();
+
+      await api.redeemKey(key, interaction.user.id);
+
+      if (BUYER_ROLE_ID && interaction.guild) {
+        const role = interaction.guild.roles.cache.get(BUYER_ROLE_ID);
+
+        if (role) {
+          await interaction.member.roles.add(role);
+        }
+      }
+
+      return interaction.editReply({
+        content: "SANTA key successfully redeemed!",
       });
     }
   } catch (error) {
-    console.error("SANTA BOT error:", error);
+    console.error("SANTA BOT interaction error:", error);
 
-    const message = errorMessage(error);
+    let message = "An error occurred. Please try again.";
+
+    if (error.message === "SANTA_API_NOT_CONFIGURED") {
+      message = "The SANTA website API is not configured yet.";
+    }
 
     if (interaction.isRepliable()) {
       if (interaction.deferred || interaction.replied) {
@@ -625,6 +775,4 @@ async function start() {
   await client.login(DISCORD_TOKEN);
 }
 
-start().catch(error => {
-  console.error("Startup error:", error);
-});
+start().catch(console.error);
