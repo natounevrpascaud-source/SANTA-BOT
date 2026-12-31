@@ -531,9 +531,6 @@ async function handleGetScript(interaction) {
       if (typeof api.getPrivateRawLink === "function") {
         const res = await api.getPrivateRawLink(userId, scriptName);
         rawUrl = res?.url || res?.rawUrl || null;
-      } else if (typeof api.createPrivateRaw === "function") {
-        const res = await api.createPrivateRaw(userId, scriptName);
-        rawUrl = res?.url || res?.rawUrl || null;
       }
     } catch (e) { console.error("Raw link API error:", e.message); }
 
@@ -543,9 +540,17 @@ async function handleGetScript(interaction) {
       rawUrl = `${base.replace(/\/$/, "")}/${token}`;
     }
 
-    // Le loader HWID est maintenant caché à l'intérieur du raw (côté site).
-    // Ici on affiche uniquement le loadstring final.
-    const codeBlock = `loadstring(game:HttpGet("${rawUrl}"))()`;
+    const keyLabel = key || "WHITELIST";
+    const apiBase = (API_BASE_URL || "https://santa-bot-website.onrender.com").replace(/\/$/, "");
+    const verifyUrl = `${apiBase}/api/keys/verify-device`;
+
+    // --key= (sans espace) + vérif HWID + loadstring
+    const codeBlock =
+      `--key=${keyLabel}\n` +
+      `local k="${keyLabel}" local h=tostring(game:GetService("RbxAnalyticsService"):GetClientId())\n` +
+      `local ok,r=pcall(function() return game:HttpGet("${verifyUrl}?key="..k.."&hwid="..h) end)\n` +
+      `if not ok or not r or not string.find(r,"OK") then game:GetService("Players").LocalPlayer:Kick("Key expired or invalid") return end\n` +
+      `loadstring(game:HttpGet("${rawUrl}"))()`;
 
     mobileViewCache.set(`${userId}:${scriptName}`, codeBlock);
 
