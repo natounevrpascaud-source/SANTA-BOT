@@ -465,7 +465,6 @@ async function handleGetScript(interaction) {
       (Array.isArray(info?.whitelistScripts) && info.whitelistScripts[0]) ||
       null;
 
-    // 1) Pas d'accès du tout
     if (!key && !whitelisted) {
       return interaction.editReply({
         embeds: [makeEmbed(`${EMOJI.cross} Access denied`, `${EMOJI.cross} You do not have a redeemed key or whitelist for this script.`, 0xDC2626)],
@@ -478,44 +477,16 @@ async function handleGetScript(interaction) {
       });
     }
 
-    // 2) Clé gelée -> panneau bleu ciel + Kick direct
     if (info?.frozen) {
-      const kickLine = `game:GetService("Players").LocalPlayer:Kick("keyshare detected key freezed")`;
-      mobileViewCache.set(`${userId}:${scriptName}`, kickLine);
-
       return interaction.editReply({
-        embeds: [
-          new EmbedBuilder()
-            .setTitle("🔒 Script Access")
-            .setDescription("script your key has been freezed")
-            .setColor(0x87CEEB)
-            .setFooter({ text: "SANTA BOT" }),
-          new EmbedBuilder()
-            .setDescription("```lua\n" + kickLine + "\n```")
-            .setColor(0x87CEEB)
-            .setFooter({ text: "SANTA BOT • Get Script" }),
-        ],
+        embeds: [new EmbedBuilder()
+          .setTitle("🔒 Script Access")
+          .setDescription("script your key has been freezed")
+          .setColor(0x87CEEB)
+          .setFooter({ text: "SANTA BOT" })],
       });
     }
 
-    // 3) Clé expirée
-    const expiresAt = info?.expires_at || info?.expiresAt || null;
-    if (expiresAt && Date.now() >= Number(expiresAt)) {
-      const kickLine = `game:GetService("Players").LocalPlayer:Kick("key invalid or expired")`;
-      mobileViewCache.set(`${userId}:${scriptName}`, kickLine);
-
-      return interaction.editReply({
-        embeds: [
-          makeEmbed(`${EMOJI.cross} Key expired`, "key invalid or expired", 0xDC2626),
-          new EmbedBuilder()
-            .setDescription("```lua\n" + kickLine + "\n```")
-            .setColor(0xDC2626)
-            .setFooter({ text: "SANTA BOT • Get Script" }),
-        ],
-      });
-    }
-
-    // 4) Clé valide -> loadstring simple vers raw privé
     let rawUrl = null;
     try {
       if (typeof api.getPrivateRawLink === "function") {
@@ -530,6 +501,7 @@ async function handleGetScript(interaction) {
       rawUrl = `${base.replace(/\/$/, "")}/${token}`;
     }
 
+    // Lien privé : le token est intégré dans le loadstring mais jamais visible en clair ailleurs
     const codeBlock = `loadstring(game:HttpGet("${rawUrl}"))()`;
     mobileViewCache.set(`${userId}:${scriptName}`, codeBlock);
 
@@ -548,7 +520,7 @@ async function handleGetScript(interaction) {
           .setDescription(
             "Copy the code below and run it in your executor:\n\n```lua\n" +
             codeBlock + "\n```\n\n" +
-            `${EMOJI.settings} **This raw link is private and unique to your account.** Do not share it.`
+            `${EMOJI.settings} **Private loader — do not share.**`
           )
           .setColor(0x7C3AED)
           .setFooter({ text: "SANTA BOT • Get Script" }),
