@@ -508,7 +508,7 @@ async function handleGetScript(interaction) {
       rawUrl = `${base.replace(/\/$/, "")}/${token}`;
     }
 
-    // Header de la clé (sans doublon si déjà présent)
+    // Header clé (--SANTA-...) sans doublon
     const keyHeader = key ? `--${key}\n` : "";
     const codeBlock = `${keyHeader}loadstring(game:HttpGet("${rawUrl}"))()`;
 
@@ -740,20 +740,56 @@ client.on("interactionCreate", async interaction => {
         }
       }
 
+      // ============ CREATESCRIPT (CORRIGÉ) ============
       if (command === "createscript") {
-        if (!isManager(interaction.member)) return interaction.reply({ content: `${EMOJI.cross} Administrator permission required.`, ephemeral: true });
+        if (!isManager(interaction.member)) {
+          return interaction.reply({
+            content: `${EMOJI.cross} Administrator permission required.`,
+            ephemeral: true,
+          });
+        }
+
         await interaction.deferReply({ ephemeral: true });
-        const name = interaction.options.getString("name");
-        const file = interaction.options.getAttachment("file");
 
-        if (!/\.(lua|luau|txt)$/i.test(file.name)) return interaction.editReply({ content: `${EMOJI.cross} Only .lua, .luau and .txt files are accepted.` });
-        if (file.size > 1024 * 1024) return interaction.editReply({ content: `${EMOJI.cross} The file must be smaller than 1 MB.` });
+        try {
+          const name = interaction.options.getString("name");
+          const file = interaction.options.getAttachment("file");
 
-        const response = await fetch(file.url);
-        if (!response.ok) throw new Error("Could not read uploaded file.");
-        const code = await response.text();
-        await api.createScript(name, code);
-        return interaction.editReply({ content: `${EMOJI.certified} Script "${name}" created successfully.` });
+          if (!file || !file.url) {
+            return interaction.editReply({ content: `${EMOJI.cross} No file attached.` });
+          }
+
+          if (!/\.(lua|luau|txt)$/i.test(file.name)) {
+            return interaction.editReply({ content: `${EMOJI.cross} Only .lua, .luau and .txt files are accepted.` });
+          }
+
+          if (file.size > 1024 * 1024) {
+            return interaction.editReply({ content: `${EMOJI.cross} The file must be smaller than 1 MB.` });
+          }
+
+          console.log("createscript: fetching file...", file.url);
+          const response = await fetch(file.url);
+
+          if (!response.ok) {
+            return interaction.editReply({
+              content: `${EMOJI.cross} Could not read uploaded file (HTTP ${response.status}).`,
+            });
+          }
+
+          const code = await response.text();
+          console.log("createscript: uploading to API...", { name, codeLength: code.length });
+
+          await api.createScript(name, code);
+
+          return interaction.editReply({
+            content: `${EMOJI.certified} Script "${name}" created successfully.`,
+          });
+        } catch (err) {
+          console.error("createscript error:", err);
+          return interaction.editReply({
+            content: `${EMOJI.cross} Failed to create script: ${err.message}`,
+          });
+        }
       }
     }
 
