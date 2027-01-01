@@ -487,6 +487,13 @@ async function handleGetScript(interaction) {
       });
     }
 
+    const expiresAt = info?.expires_at || info?.expiresAt || null;
+    if (expiresAt && Date.now() >= Number(expiresAt)) {
+      return interaction.editReply({
+        embeds: [makeEmbed(`${EMOJI.cross} Key expired`, "key invalid or expired", 0xDC2626)],
+      });
+    }
+
     let rawUrl = null;
     try {
       if (typeof api.getPrivateRawLink === "function") {
@@ -501,8 +508,10 @@ async function handleGetScript(interaction) {
       rawUrl = `${base.replace(/\/$/, "")}/${token}`;
     }
 
-    // Lien privé : le token est intégré dans le loadstring mais jamais visible en clair ailleurs
-    const codeBlock = `loadstring(game:HttpGet("${rawUrl}"))()`;
+    // Header de la clé (sans doublon si déjà présent)
+    const keyHeader = key ? `--${key}\n` : "";
+    const codeBlock = `${keyHeader}loadstring(game:HttpGet("${rawUrl}"))()`;
+
     mobileViewCache.set(`${userId}:${scriptName}`, codeBlock);
 
     const row = new ActionRowBuilder().addComponents(
